@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS employees (
   company TEXT DEFAULT '', dept TEXT DEFAULT '', pos TEXT DEFAULT '',
   total REAL DEFAULT 0, used_base REAL DEFAULT 0,
   pw_hash TEXT NOT NULL, salt TEXT NOT NULL,
-  must_change INTEGER DEFAULT 1, active INTEGER DEFAULT 1
+  must_change INTEGER DEFAULT 1, active INTEGER DEFAULT 1, is_admin INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS requests (
   id TEXT PRIMARY KEY, emp_id TEXT, user TEXT, name TEXT, company TEXT,

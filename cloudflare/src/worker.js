@@ -56,7 +56,7 @@ function fullCompany(v) {
   return map[k] || raw;
 }
 const empPublic = e => ({ id: e.id, user: e.user, name: e.name, company: fullCompany(e.company), dept: e.dept,
-  pos: e.pos, total: e.total, usedBase: e.used_base, mustChange: !!e.must_change });
+  pos: e.pos, total: e.total, usedBase: e.used_base, mustChange: !!e.must_change, isAdmin: !!e.is_admin });
 const reqPublic = r => ({ id: r.id, empId: r.emp_id, user: r.user, name: r.name, company: fullCompany(r.company),
   dept: r.dept, pos: r.pos, kind: r.kind, etc: r.etc, start: r.start, end: r.end, days: r.days,
   reason: r.reason, evidence: r.evidence, status: r.status, rejectReason: r.reject_reason,
@@ -144,72 +144,97 @@ const pushConfigured = env => !!(env.FCM_PROJECT_ID && env.FCM_CLIENT_EMAIL && e
 const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function formHtml(r, set, bal) {
+  // 사용자가 준 원본 연차계 양식(upload.pdf) 그대로 재현.
+  // 바꾼 것은 지시받은 것만: 팀장 결재란 제거(담당 1칸), 관리번호 좌상단, 하단 여백 축소.
   const d = new Date(r.created_at || Date.now());
   const mgmtNo = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') +
     String(d.getDate()).padStart(2, '0') + '-' + String(r.id || '').slice(0, 8).toUpperCase();
-  const cell = (label, value, cls) =>
-    `<tr${cls ? ` class="${cls}"` : ''}><th>${label}</th><td>${escHtml(value)}</td></tr>`;
-  const ap1 = r.status === '담당승인' || r.status === '승인완료' ? '승인' : '';
+  const cancel = r.kind === '휴가취소';
+  const title = cancel ? '휴가취소신청서' : '연차계';
+  const ap1 = (r.status === '담당승인' || r.status === '승인완료') ? '승인'
+    : r.status === '반려' ? '반려' : '';
+  const fmt = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[1]}년 ${Number(m[2])}월 ${Number(m[3])}일` : escHtml(v); };
+  const chk = k => (r.kind === k ? '☑' : '□');
+  const etcText = r.kind === '기타'
+    ? escHtml(r.etc || '') + (r.days ? ` ${escHtml(r.days)}일` : '') : '';
+  const company = fullCompany(r.company || set.company || '');
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>${r.kind === '휴가취소' ? '휴가취소신청서' : '연차계'}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>
 *{box-sizing:border-box}
 body{font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#111;margin:0;background:#eef2f5}
 .toolbar{max-width:210mm;margin:14px auto 0;padding:0 14px}
 .toolbar button{padding:12px 22px;font-size:16px;font-weight:700;cursor:pointer;border-radius:10px;border:1px solid #0369a1;background:#0369a1;color:#fff;min-height:48px}
 .sheet{background:#fff;width:210mm;max-width:calc(100% - 20px);min-height:297mm;margin:14px auto 24px;
-  padding:14mm 15mm 12mm;display:flex;flex-direction:column;box-shadow:0 2px 14px rgba(0,0,0,.14)}
-.mgmt{align-self:flex-start;font-size:13px;color:#333;border:1px solid #999;padding:4px 10px;margin-bottom:6mm}
-h1{text-align:center;letter-spacing:22px;text-indent:22px;font-size:38px;margin:0 0 9mm}
-table{width:100%;border-collapse:collapse}
-th,td{border:1.6px solid #222;padding:4.6mm 4mm;font-size:17px;line-height:1.45}
-th{background:#e7eff5;width:38mm;text-align:center;letter-spacing:2px}
-td{text-align:center}
-tr.tall td{height:30mm;vertical-align:middle}
-.sign{width:50%;margin:7mm auto 0}
-.sign th{padding:3mm}
-.sign td{height:24mm;font-size:19px;font-weight:700}
-.foot{margin-top:auto;text-align:center}
-.foot .date{font-size:18px;margin:8mm 0 4mm}
-.foot .name{font-size:18px;margin:0 0 5mm}
-.foot .name u{text-decoration:none;border-bottom:1.6px solid #222;padding:0 12mm 1mm}
-.foot .company{font-size:23px;font-weight:800;letter-spacing:3px;margin:0}
+  padding:12mm 18mm 10mm;display:flex;flex-direction:column;box-shadow:0 2px 14px rgba(0,0,0,.14)}
+.mgmt{align-self:flex-start;font-size:12px;color:#333;margin-bottom:4mm}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:8mm;margin-bottom:7mm}
+h1{font-size:30px;letter-spacing:14px;margin:0;font-weight:800;white-space:nowrap}
+h1.cancel{font-size:25px;letter-spacing:4px}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{border:1px solid #222;padding:2.6mm 3mm;font-size:14.5px;line-height:1.45;font-weight:400}
+th{background:#e9ebf7;text-align:center}
+td{text-align:center;word-break:break-all}
+.approve{width:24mm;flex:none}
+.approve th{background:#f2f2f2;padding:1.6mm 0;font-size:13px;letter-spacing:6px;text-indent:6px}
+.approve td{height:15mm;font-size:16px;font-weight:700}
+.who th{width:30mm;letter-spacing:10px;text-indent:10px}
+.who th.pos{width:30mm}
+.intro{text-align:center;font-size:14.5px;margin:7mm 0 6mm}
+.below{text-align:center;font-size:14.5px;letter-spacing:10px;text-indent:10px;margin:0 0 6mm}
+.main{flex:1;display:flex}
+.main table{height:100%}
+.main th{width:30mm;letter-spacing:10px;text-indent:10px;vertical-align:middle}
+.main th.no-sp{letter-spacing:0;text-indent:0}
+.main tr.kind td{letter-spacing:1px}
+.main tr.reason td{height:62mm;vertical-align:middle;white-space:pre-wrap}
+.main tr.period td{letter-spacing:2px}
+.main tr.evidence td{height:16mm;vertical-align:middle}
+.foot{margin-top:9mm;text-align:center}
+.foot .date{font-size:15px;margin:0 0 12mm}
+.foot .name{font-size:15px;text-align:right;margin:0 0 8mm;letter-spacing:4px}
+.foot .name u{text-decoration:none;border-bottom:1px solid #222;padding:0 8mm 1mm;letter-spacing:2px}
+.foot .company{font-size:20px;font-weight:800;margin:0}
 @page{size:A4;margin:0}
 @media print{
   body{background:#fff}.toolbar{display:none}
   .sheet{width:210mm;height:296mm;overflow:hidden;min-height:0;max-width:none;margin:0;box-shadow:none;
-    padding:14mm 15mm 12mm;page-break-after:avoid}
+    padding:12mm 18mm 10mm;page-break-after:avoid}
 }
 @media(max-width:700px){
   .sheet{min-height:0;padding:18px 14px 22px}
-  h1{font-size:30px;letter-spacing:14px;text-indent:14px;margin-bottom:20px}
-  th,td{padding:12px 8px;font-size:15px}th{width:104px}
-  tr.tall td{height:76px}.sign td{height:64px}
+  h1{font-size:24px;letter-spacing:8px}h1.cancel{font-size:19px;letter-spacing:2px}
+  th,td{padding:10px 6px;font-size:13.5px}.who th,.main th{width:82px;letter-spacing:4px;text-indent:4px}
+  .main tr.reason td{height:120px}
 }
 </style></head><body>
 <div class="toolbar"><button onclick="window.print()">인쇄 / PDF로 저장</button></div>
 <div class="sheet">
 <div class="mgmt">관리번호&nbsp; ${escHtml(mgmtNo)}</div>
-<h1${r.kind === '휴가취소' ? ' style="letter-spacing:6px;text-indent:6px;font-size:34px"' : ''}>${r.kind === '휴가취소' ? '휴가취소신청서' : '연차계'}</h1>
-<table>
-${cell('회사명', fullCompany(r.company || set.company || ''))}
-${cell('소속(부서)', r.dept)}${cell('직위', r.pos)}${cell('성명', r.name)}
-${cell('구분', r.kind + (r.etc ? ' (' + r.etc + ')' : ''))}
-${cell('기간', r.start + ' ~ ' + r.end)}${cell('사용 일수', r.days + '일')}
-${cell('연차현황', bal ? `총 ${bal.total}일 / 사용 ${bal.used}일 / 남은 ${bal.remain}일` : '')}
-${cell('사유', r.reason, 'tall')}${cell('증빙', r.evidence)}
+<div class="head">
+<h1${cancel ? ' class="cancel"' : ''}>${cancel ? '휴가취소신청서' : '연 차 계'}</h1>
+<table class="approve"><tr><th>담당</th></tr><tr><td>${ap1}</td></tr></table>
+</div>
+<table class="who">
+<tr><th>소속</th><td>${escHtml(r.dept)}</td><th class="pos">직위</th><td>${escHtml(r.pos)}</td></tr>
+<tr><th>성명</th><td colspan="3">${escHtml(r.name)}</td></tr>
 </table>
-<table class="sign"><tr><th>${escHtml(set.approver1 || '담당')}</th></tr>
-<tr><td>${ap1}</td></tr></table>
+<p class="intro">상기 본인은 아래와 같은 사유로 인하여 ${cancel ? '휴가취소를 신청' : '연차계를 제출'}하오니 재가하여 주시기 바랍니다.</p>
+<p class="below">- 아 래 -</p>
+<div class="main"><table>
+<tr class="kind"><th>구분</th><td>${chk('반차')} 반차(0.5일)&emsp;${chk('연차')} 연차(1일)&emsp;${chk('기타')} 기타 ( ${etcText} )</td></tr>
+<tr class="reason"><th>사유</th><td>${escHtml(r.reason)}</td></tr>
+<tr class="period"><th>기간</th><td>${fmt(r.start)} ~ ${fmt(r.end)}</td></tr>
+<tr class="evidence"><th class="no-sp">증빙서류</th><td>${escHtml(r.evidence)}</td></tr>
+</table></div>
 <div class="foot">
-<p class="date">${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일</p>
-<p class="name">신청인&nbsp; <u>${escHtml(r.name)}</u> (인)</p>
-<p class="company">${escHtml(fullCompany(r.company || set.company || ''))}</p>
+<p class="date">${d.getFullYear()}년&emsp;${d.getMonth() + 1}월&emsp;${d.getDate()}일</p>
+<p class="name">성 명 : <u>${escHtml(r.name)}</u>(인)</p>
+<p class="company">${escHtml(company)}</p>
 </div>
 </div></body></html>`;
 }
-
-
 // ---------- 첫 실행 시 데이터베이스 자동 준비 (schema.sql 수동 실행 불필요) ----------
 let schemaReady = null;
 function ensureSchema(db) {
@@ -221,7 +246,7 @@ function ensureSchema(db) {
           company TEXT DEFAULT '', dept TEXT DEFAULT '', pos TEXT DEFAULT '',
           total REAL DEFAULT 0, used_base REAL DEFAULT 0,
           pw_hash TEXT NOT NULL, salt TEXT NOT NULL,
-          must_change INTEGER DEFAULT 1, active INTEGER DEFAULT 1)`,
+          must_change INTEGER DEFAULT 1, active INTEGER DEFAULT 1, is_admin INTEGER DEFAULT 0)`,
         `CREATE TABLE IF NOT EXISTS requests (
           id TEXT PRIMARY KEY, emp_id TEXT, user TEXT, name TEXT, company TEXT,
           dept TEXT, pos TEXT, kind TEXT, etc TEXT, start TEXT, end TEXT,
@@ -241,6 +266,7 @@ function ensureSchema(db) {
       ];
       for (const sql of stmts) await db.prepare(sql).run();
       try { await db.prepare("ALTER TABLE requests ADD COLUMN cancel_of TEXT DEFAULT ''").run(); } catch (e) {}
+      try { await db.prepare("ALTER TABLE employees ADD COLUMN is_admin INTEGER DEFAULT 0").run(); } catch (e) {}
       // 결재는 담당 1칸만: 예전에 담당 승인까지 된 건은 승인완료로 마무리한다
       await db.prepare("UPDATE requests SET status='승인완료' WHERE status='담당승인'").run();
       await db.prepare(`UPDATE requests SET status='취소완료' WHERE status='승인완료' AND kind<>'휴가취소'
@@ -264,19 +290,22 @@ async function handleApi(req, env, action) {
       }
       const emp = await db.prepare('SELECT * FROM employees WHERE user=? AND active=1').bind(user).first();
       if (!emp || await hashPw(emp.salt, pw) !== emp.pw_hash) return err('아이디 또는 비밀번호가 틀렸습니다.', 401);
-      return json({ token: await newSession(db, user, 'employee'), role: 'employee', employee: empPublic(emp) });
+      // 관리자로 지정된 직원은 자기 아이디로 로그인해도 관리자 권한 (직원 화면도 함께 사용)
+      const role = emp.is_admin ? 'admin' : 'employee';
+      return json({ token: await newSession(db, user, role), role, isEmployee: true, employee: empPublic(emp) });
     }
     case 'me': {
       const s = await auth(req, db);
-      if (s.role === 'admin') return json({ role: 'admin' });
+      if (s.role === 'admin' && s.user === 'admin') return json({ role: 'admin' });
       const emp = await db.prepare('SELECT * FROM employees WHERE user=?').bind(s.user).first();
       if (!emp) return err('직원 정보를 찾을 수 없습니다.', 404);
       const { results } = await db.prepare('SELECT * FROM requests WHERE user=? ORDER BY created_at DESC').bind(s.user).all();
-      return json({ role: 'employee', employee: empPublic(emp),
+      return json({ role: s.role, isEmployee: true, employee: empPublic(emp),
         balance: await balance(db, emp, new Date().getFullYear()), requests: results.map(reqPublic) });
     }
     case 'submit': {
-      const s = await auth(req, db, 'employee');
+      const s = await auth(req, db);
+      if (s.user === 'admin') return err('권한이 없습니다.');
       const emp = await db.prepare('SELECT * FROM employees WHERE user=?').bind(s.user).first();
       if (!emp) return err('직원 정보를 찾을 수 없습니다.', 404);
       if (p.cancelOf) {
@@ -319,7 +348,7 @@ async function handleApi(req, env, action) {
       const s = await auth(req, db);
       if (!p.newPw || String(p.newPw).length < 4) return err('새 비밀번호는 4자 이상으로 해 주세요.');
       const salt = randHex();
-      if (s.role === 'admin') {
+      if (s.role === 'admin' && s.user === 'admin') {
         const set = await settings(db);
         if (await hashPw(set.adminSalt, p.currentPw) !== set.adminPwHash) return err('지금 비밀번호가 틀렸습니다.', 401);
         await setSetting(db, 'adminSalt', salt);
@@ -406,6 +435,16 @@ async function handleApi(req, env, action) {
       await auth(req, db, 'admin');
       await db.prepare('UPDATE employees SET active=0 WHERE id=?').bind(p.id).run();
       return json({ ok: true });
+    }
+    case 'setEmployeeAdmin': {
+      await auth(req, db, 'admin');
+      const emp = await db.prepare('SELECT * FROM employees WHERE id=? AND active=1').bind(p.id).first();
+      if (!emp) return err('직원 정보를 찾을 수 없습니다.', 404);
+      const on = p.isAdmin ? 1 : 0;
+      await db.prepare('UPDATE employees SET is_admin=? WHERE id=?').bind(on, emp.id).run();
+      // 지정된 직원이 담당 결재자. 알림은 그 직원이 자기 기기에서 등록하면 그 기기로 간다.
+      if (on) await setSetting(db, 'approver1', emp.name);
+      return json({ ok: true, isAdmin: !!on, name: emp.name });
     }
     case 'importEmployees': {
       await auth(req, db, 'admin');
