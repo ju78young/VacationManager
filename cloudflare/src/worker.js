@@ -346,18 +346,45 @@ async function handleApi(req, env, action) {
       await auth(req, db, 'admin');
       const list = (p.employees || []).filter(item => normName(item.name));
       if (!list.length) return err('가져올 직원 행이 없습니다.');
+      // 155명을 한 번에 보내면 비밀번호 해싱(100000회 반복) 때문에 Worker 시간제한에 끊긴다.
+      // 화면에서 10명씩 나눠 보내도록 하고, 서버도 큰 묶음은 받지 않는다.
+      if (list.length > 25) return err('한 번에 너무 많습니다. 10명씩 나눠 가져와 주세요.');
       const { results: existing } = await db.prepare('SELECT * FROM employees').all();
       const taken = new Set(existing.map(e => e.user));
       taken.add('admin');
-      // 엑셀 안에 동명이인이 있으면 전원 이름1, 이름2… 로 구분
+      // 엑셀 전체 기준 동명이인 수 (나눠 보내도 이름1·이름2 규칙이 유지되도록 화면이 전체 수를 함께 보낸다)
       const nameCounts = {};
-      list.forEach(item => { const n = normName(item.name); nameCounts[n] = (nameCounts[n] || 0) + 1; });
+      if (p.nameCounts && typeof p.nameCounts === 'object') {
+        for (const [k, v] of Object.entries(p.nameCounts)) {
+          const n = normName(k), c = Number(v) || 0;
+          if (n && c > 0) nameCounts[n] = c;
+        }
+      }
+      list.forEach(item => {
+        const n = normName(item.name);
+        nameCounts[n] = Math.max(nameCounts[n] || 0,
+          list.filter(x => normName(x.name) === n).length);
+      });
+      // 초기 비밀번호 해싱은 병렬로 미리 계산 (순차로 하면 묶음 안에서도 느리다)
+      const preHash = await Promise.all(list.map(async () => {
+        const salt = randHex();
+        return { salt, hash: await hashPw(salt, INITIAL_PW) };
+      }));
       const matchedIds = new Set();
+      const writes = [];
       let added = 0, updated = 0;
-      for (const item of list) {
+      for (let idx = 0; idx < list.length; idx++) {
+        const item = list[idx];
         item.name = String(item.name).trim();
         item.company = fullCompany(item.company);
-        const sameName = existing.filter(e => normName(e.name) === normName(item.name) && !matchedIds.has(e.id));
+        // 이전 묶음에서 이미 처리한 동명이인(nameSeen)은 건너뛴다.
+        // 안 그러면 다음 묶음의 동명이인이 앞사람을 갱신해 버려 인원이 줄어든다.
+        const seenBefore = Math.max(0, Number((p.nameSeen || {})[normName(item.name)]) || 0);
+        const sameName = existing
+          .filter(e => normName(e.name) === normName(item.name))
+          .sort((a, b) => String(a.user).localeCompare(String(b.user), 'ko', { numeric: true }))
+          .slice(seenBefore)
+          .filter(e => !matchedIds.has(e.id));
         // 같은 이름 중 회사·부서·직책이 가장 많이 맞는 사람을 같은 직원으로 본다 (재가져오기 시 아이디·비밀번호 유지)
         const score = e => (fullCompany(e.company) === item.company ? 4 : 0) +
           ((e.dept || '') === (item.dept || '') ? 2 : 0) + ((e.pos || '') === (item.pos || '') ? 1 : 0);
@@ -372,33 +399,34 @@ async function handleApi(req, env, action) {
             user = makeNameId(item.name, taken, nameCounts[normName(item.name)] > 1);
             taken.add(user);
             if (found.must_change) {
-              const salt = randHex();
-              await db.prepare('UPDATE employees SET user=?,salt=?,pw_hash=?,must_change=1 WHERE id=?')
-                .bind(user, salt, await hashPw(salt, INITIAL_PW), found.id).run();
+              writes.push(db.prepare('UPDATE employees SET user=?,salt=?,pw_hash=?,must_change=1 WHERE id=?')
+                .bind(user, preHash[idx].salt, preHash[idx].hash, found.id));
             } else {
-              await db.prepare('UPDATE employees SET user=? WHERE id=?').bind(user, found.id).run();
+              writes.push(db.prepare('UPDATE employees SET user=? WHERE id=?').bind(user, found.id));
             }
             found.user = user;
           }
-          await db.prepare('UPDATE employees SET company=?,dept=?,pos=?,total=?,used_base=?,active=1 WHERE id=?')
+          writes.push(db.prepare('UPDATE employees SET company=?,dept=?,pos=?,total=?,used_base=?,active=1 WHERE id=?')
             .bind(item.company || '', item.dept || '', item.pos || '',
-              Number(item.total) || 0, Number(item.usedBase) || 0, found.id).run();
+              Number(item.total) || 0, Number(item.usedBase) || 0, found.id));
           updated++;
         } else {
           const user = makeNameId(item.name, taken, nameCounts[normName(item.name)] > 1);
           taken.add(user);
-          const salt = randHex();
           const emp = { id: crypto.randomUUID(), user, name: item.name, company: item.company || '',
             dept: item.dept || '', pos: item.pos || '' };
-          await db.prepare(`INSERT INTO employees(id,user,name,company,dept,pos,total,used_base,pw_hash,salt,must_change,active)
+          writes.push(db.prepare(`INSERT INTO employees(id,user,name,company,dept,pos,total,used_base,pw_hash,salt,must_change,active)
             VALUES(?,?,?,?,?,?,?,?,?,?,1,1)`)
             .bind(emp.id, user, item.name, item.company || '', item.dept || '', item.pos || '',
-              Number(item.total) || 0, Number(item.usedBase) || 0, await hashPw(salt, INITIAL_PW), salt).run();
+              Number(item.total) || 0, Number(item.usedBase) || 0, preHash[idx].hash, preHash[idx].salt));
           existing.push(emp);
           matchedIds.add(emp.id);
           added++;
         }
       }
+      // D1 일괄 실행 (테스트용 가짜 DB처럼 batch가 없으면 하나씩)
+      if (typeof db.batch === 'function') await db.batch(writes);
+      else for (const stmt of writes) await stmt.run();
       return json({ added, updated });
     }
     case 'adminSettings': {

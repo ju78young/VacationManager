@@ -448,12 +448,36 @@ function importExcel(){
         dept:String(r[cols.dept]||'').trim(),pos:String(r[cols.pos]||'').trim(),
         total:Number(r[cols.total])||0,usedBase:Number(r[cols.usedBase])||0};
     });
-    $('impMsg').textContent=employees.length+'명 등록 중… (아이디는 한글 이름, 동명이인 이름1·이름2, 초기 비밀번호 1234)';
-    return api('importEmployees',{token:token,employees:employees});
+    // 155명을 한 번에 보내면 서버 시간제한에 끊겨서 10명씩 나눠 보낸다.
+    // 동명이인 이름1·이름2 규칙은 엑셀 전체 기준으로 유지되게 전체 이름 수를 함께 보낸다.
+    var nameCounts={};
+    employees.forEach(function(e){var n=e.name.replace(/\s/g,'');nameCounts[n]=(nameCounts[n]||0)+1});
+    var chunks=[];
+    for(var i=0;i<employees.length;i+=10)chunks.push(employees.slice(i,i+10));
+    var done=0,added=0,updated=0,nameSeen={};
+    function sendChunk(chunk,tries){
+      return api('importEmployees',{token:token,employees:chunk,nameCounts:nameCounts,nameSeen:nameSeen})
+        .catch(function(e){
+          if(tries>0)return sendChunk(chunk,tries-1); // 재시도해도 중복 등록 안 됨 (같은 직원으로 갱신)
+          throw e;
+        });
+    }
+    var chain=Promise.resolve();
+    chunks.forEach(function(chunk){
+      chain=chain.then(function(){
+        $('impMsg').textContent='등록 중 '+done+'/'+employees.length+'명… (아이디는 한글 이름, 동명이인 이름1·이름2, 초기 비밀번호 1234)';
+        return sendChunk(chunk,2).then(function(r){
+          added+=r.added||0;updated+=r.updated||0;done+=chunk.length;
+          chunk.forEach(function(e){var n=e.name.replace(/\s/g,'');nameSeen[n]=(nameSeen[n]||0)+1});
+          $('impMsg').textContent='등록 중 '+done+'/'+employees.length+'명…';
+        });
+      });
+    });
+    return chain.then(function(){return{added:added,updated:updated}});
   }).then(function(r){
     $('impMsg').textContent='완료: 새로 '+r.added+'명, 갱신 '+r.updated+'명. 아이디는 직원 목록에서 확인하세요.';
     loadAdmin();
-  }).catch(function(e){$('impMsg').textContent=e.message});
+  }).catch(function(e){$('impMsg').textContent='가져오기 중단: '+e.message+' 다시 가져오기를 누르면 이어서 등록됩니다.'});
 }
 function saveSettings(){
   api('adminSettings',{token:token,approver1:$('sAp1').value,approver2:$('sAp2').value})
