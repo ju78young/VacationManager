@@ -86,4 +86,22 @@ check('수동 동명이인 김철수3', m2.body.user === '김철수3', JSON.stri
 const clash = await api('saveEmployee', { employee: { name: '다른사람', user: '김철수1', total: 15 } }, at);
 check('중복 아이디 거부', clash.status === 400, JSON.stringify(clash.body));
 
+
+// 회사명 풀네임 매핑 (엑셀 짧은 표기 -> 풀네임, 강동비엠씨 두 표기 유지)
+const compRows = [
+  { name: '회사확인1', company: '㈜우진', total: 15 },
+  { name: '회사확인2', company: '㈜우진경기', total: 15 },
+  { name: '회사확인3', company: '㈜강동', total: 15 },
+  { name: '회사확인4', company: '강동비엠씨', total: 15 },
+  { name: '회사확인5', company: '선우', total: 15 },
+];
+await api('importEmployees', { employees: compRows }, at);
+const compData = await api('adminData', {}, at);
+const compOf = n => compData.body.employees.find(e => e.name === n)?.company;
+check('㈜우진 -> (주)우진디엠씨', compOf('회사확인1') === '(주)우진디엠씨', compOf('회사확인1'));
+check('㈜우진경기 -> (주)우진디엠씨 경기지점', compOf('회사확인2') === '(주)우진디엠씨 경기지점', compOf('회사확인2'));
+check('㈜강동 -> (주)강동비엠씨', compOf('회사확인3') === '(주)강동비엠씨', compOf('회사확인3'));
+check('강동비엠씨 표기 유지', compOf('회사확인4') === '강동비엠씨', compOf('회사확인4'));
+check('선우 -> 선우종합관리', compOf('회사확인5') === '선우종합관리', compOf('회사확인5'));
+
 console.log(`\n${pass}개 검사 전부 통과`);

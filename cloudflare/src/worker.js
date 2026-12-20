@@ -38,9 +38,26 @@ async function auth(req, db, role) {
   if (role && s.role !== role) throw new Error('권한이 없습니다.');
   return s;
 }
-const empPublic = e => ({ id: e.id, user: e.user, name: e.name, company: e.company, dept: e.dept,
+
+// 회사명 풀네임 매핑: 엑셀 짧은 표기 -> 신청서에 표시할 풀네임
+// 강동비엠씨는 (주) 붙은 표기와 안 붙은 표기를 목록대로 구분해 유지
+function fullCompany(v) {
+  const raw = String(v || '').trim();
+  const k = raw.replace(/\s+/g, '').replace(/㈜/g, '(주)');
+  const map = {
+    '(주)우진': '(주)우진디엠씨', '우진': '(주)우진디엠씨',
+    '(주)우진디엠씨': '(주)우진디엠씨', '우진디엠씨': '(주)우진디엠씨',
+    '(주)우진경기': '(주)우진디엠씨 경기지점', '우진경기': '(주)우진디엠씨 경기지점',
+    '(주)우진디엠씨경기지점': '(주)우진디엠씨 경기지점', '우진디엠씨경기지점': '(주)우진디엠씨 경기지점',
+    '(주)강동': '(주)강동비엠씨', '(주)강동비엠씨': '(주)강동비엠씨',
+    '강동': '강동비엠씨', '강동비엠씨': '강동비엠씨',
+    '선우': '선우종합관리', '선우종합관리': '선우종합관리',
+  };
+  return map[k] || raw;
+}
+const empPublic = e => ({ id: e.id, user: e.user, name: e.name, company: fullCompany(e.company), dept: e.dept,
   pos: e.pos, total: e.total, usedBase: e.used_base, mustChange: !!e.must_change });
-const reqPublic = r => ({ id: r.id, empId: r.emp_id, user: r.user, name: r.name, company: r.company,
+const reqPublic = r => ({ id: r.id, empId: r.emp_id, user: r.user, name: r.name, company: fullCompany(r.company),
   dept: r.dept, pos: r.pos, kind: r.kind, etc: r.etc, start: r.start, end: r.end, days: r.days,
   reason: r.reason, evidence: r.evidence, status: r.status, rejectReason: r.reject_reason,
   createdAt: r.created_at, pdfUrl: '/api/pdf/' + r.id,
@@ -140,7 +157,7 @@ th{background:#e7eff5;width:150px}td{text-align:center}
 @media print{button{display:none}}</style></head><body><div class="wrap">
 <button onclick="window.print()" style="padding:12px 20px;font-size:16px">인쇄 / PDF로 저장</button>
 <h1>연 차 계</h1><table>
-${cell('회사명', r.company || set.company || '')}
+${cell('회사명', fullCompany(r.company || set.company || ''))}
 ${cell('소속(부서)', r.dept)}${cell('직위', r.pos)}${cell('성명', r.name)}
 ${cell('구분', r.kind + (r.etc ? ' (' + r.etc + ')' : ''))}
 ${cell('기간', r.start + ' ~ ' + r.end)}${cell('사용 일수', r.days + '일')}
@@ -151,7 +168,7 @@ ${cell('사유', r.reason)}${cell('증빙', r.evidence)}${cell('상태', r.statu
 <td>${r.status === '승인완료' ? '승인' : ''}</td></tr></table>
 <p class="center">${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일</p>
 <p class="center">신청인 : ${escHtml(r.name)} (인)</p>
-<p class="center company">${escHtml(r.company || set.company || '')}</p>
+<p class="center company">${escHtml(fullCompany(r.company || set.company || ''))}</p>
 </div></body></html>`;
 }
 
@@ -232,7 +249,7 @@ async function handleApi(req, env, action) {
       }
       await db.prepare(`INSERT INTO requests(id,emp_id,user,name,company,dept,pos,kind,etc,start,end,days,reason,evidence,status,created_at,attachment_key,attachment_name)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?, '대기', ?,?,?)`)
-        .bind(id, emp.id, emp.user, emp.name, emp.company, emp.dept, emp.pos, p.kind, p.etc || '',
+        .bind(id, emp.id, emp.user, emp.name, fullCompany(emp.company), emp.dept, emp.pos, p.kind, p.etc || '',
           p.start, p.end, days, p.reason || '', p.evidence || '', new Date().toISOString(), attKey, attName).run();
       const pushSent = await sendPush(env, db, '새 연차 신청',
         `${emp.name}님 ${p.start} ~ ${p.end} (${days}일) 신청이 들어왔습니다.`).catch(() => 0);
@@ -287,6 +304,7 @@ async function handleApi(req, env, action) {
       await auth(req, db, 'admin');
       const e = p.employee || {};
       e.name = String(e.name || '').trim();
+      e.company = fullCompany(e.company);
       e.user = normName(e.user);
       if (!e.name) return err('성명을 입력해 주세요.');
       const { results: all } = await db.prepare('SELECT * FROM employees').all();
@@ -338,9 +356,10 @@ async function handleApi(req, env, action) {
       let added = 0, updated = 0;
       for (const item of list) {
         item.name = String(item.name).trim();
+        item.company = fullCompany(item.company);
         const sameName = existing.filter(e => normName(e.name) === normName(item.name) && !matchedIds.has(e.id));
         // 같은 이름 중 회사·부서·직책이 가장 많이 맞는 사람을 같은 직원으로 본다 (재가져오기 시 아이디·비밀번호 유지)
-        const score = e => ((e.company || '') === (item.company || '') ? 4 : 0) +
+        const score = e => (fullCompany(e.company) === item.company ? 4 : 0) +
           ((e.dept || '') === (item.dept || '') ? 2 : 0) + ((e.pos || '') === (item.pos || '') ? 1 : 0);
         sameName.sort((a, b) => score(b) - score(a));
         const found = sameName[0] || null;

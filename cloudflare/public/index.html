@@ -106,7 +106,7 @@ th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;f
   <div style="background:#e0f2fe;border-radius:12px;padding:16px;margin-bottom:16px">
    <b style="font-size:18px">엑셀 직원 명부 가져오기</b>
    <p class="muted">연차 명부 엑셀(.xlsx)을 고르면 <b>클라우드 데이터베이스에만</b> 등록됩니다 (공개 저장소에 올라가지 않습니다).
-   사업장→회사명, 건물명/부서→부서, 직책/업무→직책, 총 발생연차→총 연차.
+   사업장→회사명(짧은 표기는 풀네임으로 자동 변환: ㈜우진→(주)우진디엠씨, ㈜우진경기→(주)우진디엠씨 경기지점, ㈜강동→(주)강동비엠씨, 선우→선우종합관리), 건물명/부서→부서, 직책/업무→직책, 총 발생연차→총 연차.
    아이디는 <b>한글 이름 그대로</b>이고, 동명이인은 <b>이름1, 이름2</b>로 자동 구분됩니다.
    초기 비밀번호는 전부 <b>1234</b>이며 직원은 로그인 후 직접 바꿀 수 있습니다.
    다시 가져오면 정보만 갱신되고 바꾼 비밀번호는 유지됩니다.</p>
@@ -118,7 +118,7 @@ th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;f
   <div class="grid">
    <div><label>성명</label><input id="mName"></div><div><label>아이디 (비우면 성명 그대로, 동명이인 이름1·이름2)</label><input id="mUser" placeholder="예: 김철수1"></div>
    <div><label>비밀번호 (새 직원은 비우면 1234, 수정 시 비우면 그대로)</label><input id="mPw"></div>
-   <div><label>회사명</label><input id="mCompany"></div>
+   <div><label>회사명</label><input id="mCompany" list="companyList"><datalist id="companyList"><option value="(주)우진디엠씨"></option><option value="(주)우진디엠씨 경기지점"></option><option value="(주)강동비엠씨"></option><option value="강동비엠씨"></option><option value="선우종합관리"></option></datalist></div>
    <div><label>부서</label><input id="mDept"></div><div><label>직책</label><input id="mPos"></div>
    <div><label>올해 총 연차일수</label><input id="mTotal" type="number" step="0.5" value="15"></div>
    <div><label>이미 사용한 연차</label><input id="mUsed" type="number" step="0.5" value="0"></div>

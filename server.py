@@ -235,6 +235,24 @@ def _excel_date(v):
         return f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
     return txt
 
+
+# 회사명 풀네임 매핑: 엑셀 짧은 표기 -> 신청서에 표시할 풀네임
+# 강동비엠씨는 (주) 붙은 표기와 안 붙은 표기를 목록대로 구분해 유지
+_COMPANY_FULL = {
+    "(주)우진": "(주)우진디엠씨", "우진": "(주)우진디엠씨",
+    "(주)우진디엠씨": "(주)우진디엠씨", "우진디엠씨": "(주)우진디엠씨",
+    "(주)우진경기": "(주)우진디엠씨 경기지점", "우진경기": "(주)우진디엠씨 경기지점",
+    "(주)우진디엠씨경기지점": "(주)우진디엠씨 경기지점", "우진디엠씨경기지점": "(주)우진디엠씨 경기지점",
+    "(주)강동": "(주)강동비엠씨", "(주)강동비엠씨": "(주)강동비엠씨",
+    "강동": "강동비엠씨", "강동비엠씨": "강동비엠씨",
+    "선우": "선우종합관리", "선우종합관리": "선우종합관리",
+}
+
+def full_company(v):
+    raw = str(v or "").strip()
+    k = "".join(raw.split()).replace("㈜", "(주)")
+    return _COMPANY_FULL.get(k, raw)
+
 def parse_employee_xlsx(raw):
     """명부 엑셀 -> 직원 dict 목록. 열 이름으로 매핑하므로 열 순서가 달라도 된다.
     사업장->회사명, 건물명/부서->부서, 직책/업무->직책, 총 발생연차->총 연차."""
@@ -322,6 +340,7 @@ def import_employees(rows):
         old = by_key.get(k)
         fields = {f: row.get(f, "") for f in
                   ("name", "company", "dept", "position", "region", "hire_date", "worker_type", "leave_year")}
+        fields["company"] = full_company(fields.get("company"))
         fields.update({"total": float(row.get("total") or 0),
                        "initial_used": float(row.get("initial_used") or 0),
                        "import_key": k})
@@ -460,7 +479,7 @@ def make_pdf(r):
     pdf.set_font(fam, "", 12)
     nw = pdf.get_string_width(r["name"]) + 4
     pdf.line(178 - nw, 237.2, 178, 237.2)
-    TB(20, 248, r.get("company") or s["company"], 17, 170)
+    TB(20, 248, full_company(r.get("company") or s["company"]), 17, 170)
     pdf.set_text_color(90, 90, 90)
     T(20, 266, f"접수번호 {r['no']} · 상태 {r['status']}", 8, "C", 170)
     pdf.set_text_color(0, 0, 0)
@@ -643,7 +662,7 @@ class H(BaseHTTPRequestHandler):
                     (DATA / "attachments" / att_file).write_bytes(raw)
                 r = {"id": rid, "no": f"{date.today().year}-{DB['seq']:04d}",
                      "created": datetime.now().isoformat(timespec="seconds"),
-                     "company": emp.get("company","") or DB["settings"]["company"], "employee_id": emp["id"], "username": emp.get("username",""),
+                     "company": full_company(emp.get("company","") or DB["settings"]["company"]), "employee_id": emp["id"], "username": emp.get("username",""),
                      "dept": b["dept"].strip(), "position": str(b.get("position","")).strip(),
                      "name": b["name"].strip(), "kind": b["kind"], "kind_etc": str(b.get("kind_etc","")).strip(),
                      "reason": b["reason"].strip(), "start": b["start"], "end": b["end"],
@@ -727,7 +746,7 @@ class H(BaseHTTPRequestHandler):
                     if not old and not b.get("password"):
                         b = {**b, "password": INITIAL_PW}
                     e = {**old, "id": b.get("id") or secrets.token_hex(6), "name": b["name"].strip(), "username": uname,
-                         "company": str(b.get("company","")).strip(),
+                         "company": full_company(b.get("company","")),
                          "dept": str(b.get("dept","")).strip(), "position": str(b.get("position","")).strip(),
                          "total": float(b.get("total") or 0),
                          "initial_used": float(b.get("initial_used") or 0) if b.get("initial_used") not in (None, "") else float(old.get("initial_used") or 0),

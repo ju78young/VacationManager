@@ -16,6 +16,13 @@ class T(unittest.TestCase):
         self.assertIsNotNone(server.validate_request({**base, "kind": "반차"}))
         self.assertIsNotNone(server.validate_request({**base, "end": "2026-12-20"}))
         self.assertIsNotNone(server.validate_request({**base, "reason": ""}))
+    def test_company_full_name(self):
+        self.assertEqual(server.full_company("㈜우진"), "(주)우진디엠씨")
+        self.assertEqual(server.full_company("㈜우진경기"), "(주)우진디엠씨 경기지점")
+        self.assertEqual(server.full_company("㈜강동"), "(주)강동비엠씨")
+        self.assertEqual(server.full_company("강동비엠씨"), "강동비엠씨")
+        self.assertEqual(server.full_company("선우"), "선우종합관리")
+        self.assertEqual(server.full_company("다른회사"), "다른회사")
     def test_pw(self):
         h = server.hash_pw("secret")
         self.assertTrue(server.check_pw("secret", h))
