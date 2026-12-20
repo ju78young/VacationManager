@@ -145,30 +145,68 @@ const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function formHtml(r, set, bal) {
   const d = new Date(r.created_at || Date.now());
-  const cell = (label, value) =>
-    `<tr><th>${label}</th><td>${escHtml(value)}</td></tr>`;
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>연차계</title>
-<style>body{font-family:"Malgun Gothic",sans-serif;color:#111;margin:24px}
-.wrap{max-width:760px;margin:0 auto}h1{text-align:center;letter-spacing:18px;font-size:32px;margin:8px 0 20px}
-table{width:100%;border-collapse:collapse}th,td{border:1.5px solid #333;padding:11px;font-size:16px}
-th{background:#e7eff5;width:150px}td{text-align:center}
-.sign{margin-top:18px}.sign td{height:64px}.sign th{text-align:center}
-.center{text-align:center;margin-top:18px;font-size:17px}.company{font-size:20px;font-weight:800}
-@media print{button{display:none}}</style></head><body><div class="wrap">
-<button onclick="window.print()" style="padding:12px 20px;font-size:16px">인쇄 / PDF로 저장</button>
-<h1>연 차 계</h1><table>
+  const mgmtNo = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') +
+    String(d.getDate()).padStart(2, '0') + '-' + String(r.id || '').slice(0, 8).toUpperCase();
+  const cell = (label, value, cls) =>
+    `<tr${cls ? ` class="${cls}"` : ''}><th>${label}</th><td>${escHtml(value)}</td></tr>`;
+  const ap1 = r.status === '담당승인' || r.status === '승인완료' ? '승인' : '';
+  const ap2 = r.status === '승인완료' ? '승인' : '';
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>연차계</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#111;margin:0;background:#eef2f5}
+.toolbar{max-width:210mm;margin:14px auto 0;padding:0 14px}
+.toolbar button{padding:12px 22px;font-size:16px;font-weight:700;cursor:pointer;border-radius:10px;border:1px solid #0369a1;background:#0369a1;color:#fff;min-height:48px}
+.sheet{background:#fff;width:210mm;max-width:calc(100% - 20px);min-height:297mm;margin:14px auto 24px;
+  padding:14mm 15mm 12mm;display:flex;flex-direction:column;box-shadow:0 2px 14px rgba(0,0,0,.14)}
+.mgmt{align-self:flex-start;font-size:13px;color:#333;border:1px solid #999;padding:4px 10px;margin-bottom:6mm}
+h1{text-align:center;letter-spacing:22px;text-indent:22px;font-size:38px;margin:0 0 9mm}
+table{width:100%;border-collapse:collapse}
+th,td{border:1.6px solid #222;padding:4.6mm 4mm;font-size:17px;line-height:1.45}
+th{background:#e7eff5;width:38mm;text-align:center;letter-spacing:2px}
+td{text-align:center}
+tr.tall td{height:30mm;vertical-align:middle}
+.sign{margin-top:7mm}
+.sign th{width:50%;padding:3mm}
+.sign td{height:24mm;font-size:19px;font-weight:700}
+.foot{margin-top:auto;text-align:center}
+.foot .date{font-size:18px;margin:8mm 0 4mm}
+.foot .name{font-size:18px;margin:0 0 5mm}
+.foot .name u{text-decoration:none;border-bottom:1.6px solid #222;padding:0 12mm 1mm}
+.foot .company{font-size:23px;font-weight:800;letter-spacing:3px;margin:0}
+@page{size:A4;margin:0}
+@media print{
+  body{background:#fff}.toolbar{display:none}
+  .sheet{width:210mm;height:296mm;overflow:hidden;min-height:0;max-width:none;margin:0;box-shadow:none;
+    padding:14mm 15mm 12mm;page-break-after:avoid}
+}
+@media(max-width:700px){
+  .sheet{min-height:0;padding:18px 14px 22px}
+  h1{font-size:30px;letter-spacing:14px;text-indent:14px;margin-bottom:20px}
+  th,td{padding:12px 8px;font-size:15px}th{width:104px}
+  tr.tall td{height:76px}.sign td{height:64px}
+}
+</style></head><body>
+<div class="toolbar"><button onclick="window.print()">인쇄 / PDF로 저장</button></div>
+<div class="sheet">
+<div class="mgmt">관리번호&nbsp; ${escHtml(mgmtNo)}</div>
+<h1>연차계</h1>
+<table>
 ${cell('회사명', fullCompany(r.company || set.company || ''))}
 ${cell('소속(부서)', r.dept)}${cell('직위', r.pos)}${cell('성명', r.name)}
 ${cell('구분', r.kind + (r.etc ? ' (' + r.etc + ')' : ''))}
 ${cell('기간', r.start + ' ~ ' + r.end)}${cell('사용 일수', r.days + '일')}
 ${cell('연차현황', bal ? `총 ${bal.total}일 / 사용 ${bal.used}일 / 남은 ${bal.remain}일` : '')}
-${cell('사유', r.reason)}${cell('증빙', r.evidence)}${cell('상태', r.status)}
-</table><table class="sign"><tr><th>${escHtml(set.approver1 || '담당')}</th><th>${escHtml(set.approver2 || '팀장')}</th></tr>
-<tr><td>${r.status === '담당승인' || r.status === '승인완료' ? '승인' : ''}</td>
-<td>${r.status === '승인완료' ? '승인' : ''}</td></tr></table>
-<p class="center">${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일</p>
-<p class="center">신청인 : ${escHtml(r.name)} (인)</p>
-<p class="center company">${escHtml(fullCompany(r.company || set.company || ''))}</p>
+${cell('사유', r.reason, 'tall')}${cell('증빙', r.evidence)}
+</table>
+<table class="sign"><tr><th>${escHtml(set.approver1 || '담당')}</th><th>${escHtml(set.approver2 || '팀장')}</th></tr>
+<tr><td>${ap1}</td><td>${ap2}</td></tr></table>
+<div class="foot">
+<p class="date">${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일</p>
+<p class="name">신청인&nbsp; <u>${escHtml(r.name)}</u> (인)</p>
+<p class="company">${escHtml(fullCompany(r.company || set.company || ''))}</p>
+</div>
 </div></body></html>`;
 }
 
