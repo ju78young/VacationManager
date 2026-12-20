@@ -7,11 +7,13 @@ directory = "./public"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 
+# database_id를 비워 두면 첫 배포 때 D1이 자동 생성됩니다.
+# 표(테이블)와 관리자 초기 계정은 첫 접속 때 자동으로 만들어집니다.
 [[d1_databases]]
 binding = "DB"
 database_name = "vacation-manager"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
 
-[[r2_buckets]]
-binding = "FILES"
-bucket_name = "vacation-manager-files"
+# 증빙 파일 첨부를 쓰려면 R2를 활성화한 뒤 아래 두 줄의 주석을 풀고 다시 배포하세요.
+# [[r2_buckets]]
+# binding = "FILES"
+# bucket_name = "vacation-manager-files"

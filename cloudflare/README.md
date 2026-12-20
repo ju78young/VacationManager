@@ -32,17 +32,21 @@
 ## 사용자 계정 작업 (순서대로)
 
 ### 1. Cloudflare 가입·배포 (무료)
-1. https://dash.cloudflare.com/sign-up 가입/로그인
-2. 왼쪽 메뉴 Workers & Pages → Create → 이름 `vacation-manager`로 Worker 생성
-   (또는 컴퓨터에서 `npx wrangler deploy` — 이 폴더에서 실행)
-3. Storage & Databases → D1 → Create database → 이름 `vacation-manager`
-   → 나온 Database ID를 `wrangler.toml`의 `REPLACE_WITH_D1_DATABASE_ID`에 넣기
-4. D1 콘솔에서 `schema.sql` 내용 실행 (테이블 + admin 초기 계정 생성)
-5. R2 → Create bucket → 이름 `vacation-manager-files`
-   (R2는 무료 구간이 있지만 활성화 시 카드 등록을 요구할 수 있습니다.
-   카드 등록이 싫으면 R2 없이 배포해도 되고, 그 경우 증빙 파일 첨부만 안 됩니다)
-6. 배포하면 `https://vacation-manager.<계정>.workers.dev` 주소가 나옵니다.
+1. https://dash.cloudflare.com/sign-up 가입/로그인, 이메일 인증 완료
+2. Workers & Pages → Create → **Connect GitHub** → 저장소 `ju78young/VacationManager` 선택
+3. 설정값 그대로 입력:
+   - 프로젝트 이름: `vacation-manager`
+   - 루트 디렉터리(Root directory): `cloudflare`
+   - 빌드 명령(Build command): 비워 둠
+   - 배포 명령(Deploy command): `npx wrangler deploy`
+4. Deploy 누르기. D1 데이터베이스는 첫 배포 때 자동 생성되고,
+   표와 관리자 초기 계정(`admin`/`admin`)은 첫 접속 때 자동으로 만들어집니다.
+   (`schema.sql`을 따로 실행할 필요 없음)
+5. 배포가 끝나면 `https://vacation-manager.<계정>.workers.dev` 주소가 나옵니다.
    이 주소를 직원·담당자에게 알려주고 exe/APK에도 넣습니다.
+6. 증빙 파일 첨부는 선택입니다. 쓰려면 R2에서 버킷 `vacation-manager-files`를 만들고
+   `wrangler.toml`의 R2 두 줄 주석을 풀어 다시 배포하세요.
+   (R2는 무료 구간이 있지만 활성화 시 카드 등록을 요구할 수 있습니다)
 
 ### 2. Firebase 푸쉬 (무료)
 1. https://console.firebase.google.com 프로젝트 만들기 (이름 예: VacationManager)
