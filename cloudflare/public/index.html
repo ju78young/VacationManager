@@ -176,7 +176,7 @@ input,select,textarea{min-width:0}
  </div><p id="pushStatus" style="font-weight:700"></p>
  <div class="row"><button onclick="registerThisDevice()">이 기기를 담당자 알림 기기로 등록</button>
  <button onclick="testPush()">알림 시험</button></div>
- <p class="muted">담당자 폰 앱에서 관리자 로그인 후 위 버튼을 한 번 누르면, 컴퓨터가 꺼져 있어도 폰으로 푸쉬알림이 갑니다. (Firebase 설정 필요 — 설정 안내 참고)</p></div>
+ <p class="muted">담당자 폰이나 컴퓨터에서 관리자 로그인 후 위 버튼을 한 번 누르면, 화면을 닫아도 새 신청 알림이 옵니다. 기기마다 각각 등록하면 전부 동시에 갑니다.</p></div>
 
  <div class="card" id="cardDay" data-admin-tab="day"><div class="row"><h2 style="margin:0">오늘 휴가자 명단</h2><span style="flex:1"></span>
   <input id="dayPick" type="date" style="width:auto" onchange="renderDayList()">
@@ -381,7 +381,7 @@ function loadAdmin(){
     $('sAp1').value=r.settings.approver1;
     $('pushStatus').textContent=r.push.configured?
       '푸쉬알림 설정됨 · 등록 기기 '+r.push.devices+'대':
-      '푸쉬알림 아직 설정 안 됨 (Firebase 설정 후 담당자 기기 등록 필요) · 등록 기기 '+r.push.devices+'대';
+      '아래 버튼으로 이 기기를 등록하면 푸쉬알림이 옵니다 · 등록 기기 '+r.push.devices+'대';
     renderAdmin();
   }).catch(function(e){toast(e.message)});
 }
@@ -676,15 +676,46 @@ function saveSettings(){
   api('adminSettings',{token:token,approver1:$('sAp1').value})
     .then(function(){toast('설정을 저장했습니다.')}).catch(function(e){toast(e.message)});
 }
+function b64urlToBytes(str){
+  var b64=str.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-str.length%4)%4);
+  var raw=atob(b64),bytes=new Uint8Array(raw.length);
+  for(var i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  return bytes;
+}
 function registerThisDevice(){
+  // 폰 앱(FCM 토큰이 있는 경우)
   if(window.VacationNotify&&VacationNotify.getFcmToken){
-    var t=VacationNotify.getFcmToken();
+    var t='';try{t=VacationNotify.getFcmToken()}catch(e){}
     if(t){api('registerDevice',{token:token,deviceToken:t,platform:'android'})
       .then(function(){toast('이 폰을 담당자 알림 기기로 등록했습니다.');loadAdmin()})
-      .catch(function(e){toast(e.message)});return}
-    toast('폰 알림 토큰을 아직 받지 못했습니다. 앱을 다시 열고 잠시 후 눌러 주세요.');return;
+      .catch(function(e){toast('기기 등록 오류: '+e.message)});return}
   }
-  toast('폰 앱에서 관리자 로그인 후 눌러 주세요. 컴퓨터 브라우저는 화면을 열어 두면 새 신청이 새로고침으로 보입니다.');
+  // 브라우저 웹 푸쉬 (폰·컴퓨터 모두, 화면을 닫아도 알림 도착)
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
+    toast('이 브라우저는 푸쉬알림을 지원하지 않습니다. 크롬 브라우저로 이 주소를 열어 등록해 주세요.');return;
+  }
+  toast('알림 등록 중입니다…');
+  Notification.requestPermission().then(function(perm){
+    if(perm!=='granted')throw new Error('알림 권한이 꺼져 있습니다. 브라우저 설정에서 이 사이트 알림을 허용해 주세요.');
+    return navigator.serviceWorker.register('/sw.js');
+  }).then(function(reg){
+    return navigator.serviceWorker.ready.then(function(){return reg});
+  }).then(function(reg){
+    return api('vapidKey',{token:token}).then(function(r){
+      return reg.pushManager.getSubscription().then(function(old){
+        if(old)return old;
+        return reg.pushManager.subscribe({userVisibleOnly:true,
+          applicationServerKey:b64urlToBytes(r.publicKey)});
+      });
+    });
+  }).then(function(sub){
+    return api('registerDevice',{token:token,subscription:sub.toJSON(),platform:'web'});
+  }).then(function(r){
+    toast('이 기기를 담당자 알림 기기로 등록했습니다. (등록 기기 '+(r.devices||1)+'대)');
+    loadAdmin();
+  }).catch(function(e){
+    toast('기기 등록 오류: '+(e&&e.message?e.message:e));
+  });
 }
 function testPush(){
   api('testPush',{token:token}).then(function(r){toast('알림 '+r.sent+'대 발송했습니다.')})

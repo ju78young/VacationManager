@@ -119,13 +119,96 @@ async function fcmToken(env) {
   const data = await resp.json();
   return data.access_token || null;
 }
+
+// ---------- 웹 푸쉬 (VAPID, Firebase 없이 브라우저로 직접 발송) ----------
+const b64urlToBytes = (str) => {
+  const b64 = str.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - str.length % 4) % 4);
+  return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+};
+const bytesToB64url = (bytes) => b64url(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+async function hkdf(ikm, salt, info, len) {
+  const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt, info }, key, len * 8));
+}
+async function getVapid(db) {
+  const set = await settings(db);
+  if (set.vapidPriv && set.vapidPub) return { priv: JSON.parse(set.vapidPriv), pub: set.vapidPub };
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const priv = await crypto.subtle.exportKey('jwk', pair.privateKey);
+  const pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const pub = bytesToB64url(pubRaw);
+  await setSetting(db, 'vapidPriv', JSON.stringify(priv));
+  await setSetting(db, 'vapidPub', pub);
+  return { priv, pub };
+}
+async function vapidJwt(vapid, endpoint) {
+  const aud = new URL(endpoint).origin;
+  const unsigned = b64url(JSON.stringify({ typ: 'JWT', alg: 'ES256' })) + '.' +
+    b64url(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+      sub: 'mailto:admin@vacation-manager.invalid' }));
+  const key = await crypto.subtle.importKey('jwk', vapid.priv,
+    { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(unsigned));
+  return unsigned + '.' + bytesToB64url(new Uint8Array(sig));
+}
+async function encryptWebPush(sub, payload) {
+  const uaPub = b64urlToBytes(sub.keys.p256dh);
+  const auth = b64urlToBytes(sub.keys.auth);
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const uaKey = await crypto.subtle.importKey('raw', uaPub, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: 'ECDH', public: uaKey }, pair.privateKey, 256));
+  const keyInfo = new Uint8Array([...enc.encode('WebPush: info\0'), ...uaPub, ...asPub]);
+  const ikm = await hkdf(shared, auth, keyInfo, 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(ikm, salt, enc.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(ikm, salt, enc.encode('Content-Encoding: nonce\0'), 12);
+  const aesKey = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const plain = new Uint8Array([...enc.encode(payload), 2]); // 마지막 레코드 구분자
+  const cipher = new Uint8Array(await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: nonce, tagLength: 128 }, aesKey, plain));
+  const header = new Uint8Array(16 + 4 + 1 + 65);
+  header.set(salt, 0);
+  new DataView(header.buffer).setUint32(16, 4096);
+  header[20] = 65;
+  header.set(asPub, 21);
+  return new Uint8Array([...header, ...cipher]);
+}
+async function sendWebPush(db, sub, title, body) {
+  const vapid = await getVapid(db);
+  const payload = JSON.stringify({ title, body, url: '/' });
+  const resp = await fetch(sub.endpoint, {
+    method: 'POST',
+    headers: {
+      TTL: '86400', Urgency: 'high',
+      'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream',
+      Authorization: `vapid t=${await vapidJwt(vapid, sub.endpoint)}, k=${vapid.pub}`,
+    },
+    body: await encryptWebPush(sub, payload),
+  });
+  return resp;
+}
+
 async function sendPush(env, db, title, body) {
-  const { results: devices } = await db.prepare('SELECT token FROM devices').all();
+  const { results: devices } = await db.prepare('SELECT token, sub FROM devices').all();
   if (!devices.length) return 0;
-  const access = await fcmToken(env).catch(() => null);
-  if (!access) return 0;
   let sent = 0;
-  for (const d of devices) {
+  // 웹 푸쉬 기기 (브라우저 등록) — Firebase 없이 바로 발송
+  for (const d of devices.filter(x => x.sub)) {
+    try {
+      const resp = await sendWebPush(db, JSON.parse(d.sub), title, body);
+      if (resp.ok || resp.status === 201) sent++;
+      else if (resp.status === 404 || resp.status === 410)
+        await db.prepare('DELETE FROM devices WHERE token=?').bind(d.token).run();
+    } catch (e) { /* 한 기기 실패해도 나머지는 계속 */ }
+  }
+  const fcmDevices = devices.filter(x => !x.sub);
+  if (!fcmDevices.length) return sent;
+  const access = await fcmToken(env).catch(() => null);
+  if (!access) return sent;
+  for (const d of fcmDevices) {
     const resp = await fetch(`https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID}/messages:send`, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + access, 'Content-Type': 'application/json' },
@@ -138,7 +221,7 @@ async function sendPush(env, db, title, body) {
   }
   return sent;
 }
-const pushConfigured = env => !!(env.FCM_PROJECT_ID && env.FCM_CLIENT_EMAIL && env.FCM_PRIVATE_KEY);
+const pushConfigured = env => true; // 웹 푸쉬는 항상 가능, FCM은 설정 시 추가
 
 // ---------- 신청서 양식 (인쇄/PDF 저장용) ----------
 const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c =>
@@ -269,6 +352,7 @@ async function ensureSchema(db) {
       for (const sql of stmts) await db.prepare(sql).run();
       try { await db.prepare("ALTER TABLE requests ADD COLUMN cancel_of TEXT DEFAULT ''").run(); } catch (e) {}
       try { await db.prepare("ALTER TABLE employees ADD COLUMN is_admin INTEGER DEFAULT 0").run(); } catch (e) {}
+      try { await db.prepare("ALTER TABLE devices ADD COLUMN sub TEXT DEFAULT ''").run(); } catch (e) {}
       // 결재는 담당 1칸만: 예전에 담당 승인까지 된 건은 승인완료로 마무리한다
       await db.prepare("UPDATE requests SET status='승인완료' WHERE status='담당승인'").run();
       await db.prepare(`UPDATE requests SET status='취소완료' WHERE status='승인완료' AND kind<>'휴가취소'
@@ -540,13 +624,28 @@ async function handleApi(req, env, action) {
       if (p.company !== undefined) await setSetting(db, 'company', p.company);
       return json({ ok: true });
     }
+    case 'vapidKey': {
+      await auth(req, db, 'admin');
+      const vapid = await getVapid(db);
+      return json({ publicKey: vapid.pub });
+    }
     case 'registerDevice': {
       const s = await auth(req, db, 'admin');
+      const now = new Date().toISOString();
+      if (p.subscription && p.subscription.endpoint && p.subscription.keys) {
+        // 브라우저 웹 푸쉬 구독
+        await db.prepare(`INSERT INTO devices(token,platform,user,updated_at,sub) VALUES(?,?,?,?,?)
+          ON CONFLICT(token) DO UPDATE SET platform=?,user=?,updated_at=?,sub=?`)
+          .bind(p.subscription.endpoint, p.platform || 'web', s.user, now, JSON.stringify(p.subscription),
+            p.platform || 'web', s.user, now, JSON.stringify(p.subscription)).run();
+        const dev = await db.prepare('SELECT COUNT(*) c FROM devices').first();
+        return json({ ok: true, devices: dev.c });
+      }
       if (!p.deviceToken) return err('기기 토큰이 없습니다.');
       await db.prepare(`INSERT INTO devices(token,platform,user,updated_at) VALUES(?,?,?,?)
         ON CONFLICT(token) DO UPDATE SET platform=?,user=?,updated_at=?`)
-        .bind(p.deviceToken, p.platform || '', s.user, new Date().toISOString(),
-          p.platform || '', s.user, new Date().toISOString()).run();
+        .bind(p.deviceToken, p.platform || '', s.user, now,
+          p.platform || '', s.user, now).run();
       return json({ ok: true });
     }
     case 'testPush': {
