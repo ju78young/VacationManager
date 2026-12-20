@@ -30,6 +30,7 @@ textarea{min-height:0}
 .kind-btns button.on{background:var(--blue);border-color:var(--blue);color:#fff}
 @media(min-width:760px){.submit-grid{grid-template-columns:1fr 1fr 1fr}.submit-grid .kind-cell{grid-column:auto}}
 @media(max-width:700px){.grid{grid-template-columns:1fr}.submit-grid{grid-template-columns:1fr 1fr}}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
 table{width:100%;border-collapse:collapse;font-size:15px}th,td{border-bottom:1px solid #e0f2fe;padding:10px 8px;text-align:left;vertical-align:top}
 th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10px;font-weight:700;font-size:13px;white-space:nowrap}
 .st-대기{background:#fef3c7;color:#92400e}.st-승인완료{background:#dcfce7;color:#166534}.st-반려{background:#fee2e2;color:#991b1b}.st-취소완료{background:#e5e7eb;color:#374151}
@@ -63,10 +64,50 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
  .admin-nav button{white-space:nowrap}
  table{font-size:14px}
 }
+
+/* 모바일: 가로 넘침 방지 + 표 가로 스크롤 */
+html,body{overflow-x:hidden;max-width:100%}
+.grid>*{min-width:0}
+input,select,textarea{min-width:0}
+@media(max-width:700px){
+ header{flex-wrap:nowrap;padding:8px 10px;gap:8px}
+ header h1{font-size:20px;white-space:nowrap}
+ header .sub{display:none}
+ header button.small{padding:8px 10px;min-height:40px;white-space:nowrap}
+ #pendingBadge{white-space:nowrap;padding:6px 10px}
+ main{width:calc(100% - 12px)}
+ .card{padding:14px;margin-bottom:10px}
+ .card h2{font-size:19px}
+ .big{font-size:23px}
+ .bal{display:grid;grid-template-columns:repeat(3,1fr);width:100%}
+ .bal span{padding:8px 4px;font-size:14px;text-align:center;white-space:nowrap}
+ .emp-profile .row{flex-direction:column;align-items:stretch;gap:8px}
+ .submit-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 8px}
+ .kind-btns{gap:6px}.kind-btns button{padding:10px 4px;font-size:16px}
+ input[type=date]{padding:10px 6px;font-size:15px}
+ .row{gap:8px}
+ .row input,.row select{flex:1 1 130px;max-width:100%}
+ #fltQ,#empQ{width:100%!important;flex-basis:100%}
+ #dayPick{flex:1 1 150px}
+ .admin-nav{top:56px;margin:0 -2px;padding:8px 2px;scrollbar-width:none}
+ .admin-nav::-webkit-scrollbar{display:none}
+ .admin-nav button{padding:9px 13px;min-height:44px}
+ .table-wrap{margin:0 -4px;padding-bottom:4px}
+ .table-wrap table{min-width:660px}
+ #empList .table-wrap table{min-width:820px}
+ th,td{padding:8px 7px;white-space:nowrap}
+ td{white-space:normal}
+ .cal{gap:3px}.cal .day{min-height:60px;padding:3px;font-size:13px}
+ .cal .who{font-size:10px;padding:1px 3px}
+ .cal .dow{padding:3px;font-size:13px}
+ #toast{left:12px;right:12px;bottom:12px}
+ button.primary{width:100%}
+ .row button.primary{width:auto}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 #toast{position:fixed;right:18px;bottom:18px;background:var(--blue-d);color:#fff;padding:16px 20px;border-radius:14px;display:none;z-index:99;max-width:90vw}
 </style></head><body>
-<header><h1>연차관리</h1><span>클라우드판</span><span style="flex:1"></span>
+<header><h1>연차관리</h1><span class="sub">클라우드판</span><span style="flex:1"></span>
 <button class="badge" id="pendingBadge" style="display:none;border:0;min-height:40px" onclick="goPending()" title="결재 대기 신청서 보기"></button>
 <button class="small" id="viewToggleBtn" style="display:none" onclick="toggleView()"></button>
 <button class="small" id="logoutBtn" style="display:none" onclick="logout()">로그아웃</button></header>
@@ -166,7 +207,6 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
   <div class="row"><b id="empCount"></b><input id="empQ" placeholder="이름·회사·부서 검색" style="width:240px" oninput="renderEmps()">
   <button class="small" onclick="exportEmps()">엑셀 내보내기</button></div>
   <div id="empList" style="overflow:auto;max-height:560px;margin-top:10px"></div>
- </div>
   <div style="background:#e0f2fe;border-radius:12px;padding:16px;margin-bottom:16px">
    <b style="font-size:18px">엑셀 직원 명부 가져오기</b>
    <p class="muted">연차 명부 엑셀(.xlsx)을 고르면 <b>클라우드 데이터베이스에만</b> 등록됩니다 (공개 저장소에 올라가지 않습니다).
@@ -188,6 +228,7 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
    <div><label>이미 사용한 연차</label><input id="mUsed" type="number" step="0.5" value="0"></div>
   </div>
   <p><button class="primary" onclick="saveEmployee()">직원 저장</button> <button onclick="clearEmployee()">새 직원 입력</button> <span id="empSaveMsg" style="font-weight:700"></span></p></div>
+ </div>
 <div class="card tab-hidden" id="cardSettings" data-admin-tab="settings"><h2>설정</h2>
   <div class="grid">
    <div><label>결재 담당 이름</label><input id="sAp1"></div>
@@ -424,7 +465,7 @@ function exportEmps(){
   exportExcel('직원명단_'+todayStr()+'.xlsx',rows);
 }
 function reqTable(reqs,admin,mine){
-  return '<table><tr><th>신청자</th><th>회사·부서</th><th>구분</th><th>기간</th><th>일수</th><th>사유</th><th>상태</th><th>문서</th>'+(admin?'<th>결재</th>':(mine?'<th>취소</th>':''))+'</tr>'+
+  return '<div class="table-wrap"><table><tr><th>신청자</th><th>회사·부서</th><th>구분</th><th>기간</th><th>일수</th><th>사유</th><th>상태</th><th>문서</th>'+(admin?'<th>결재</th>':(mine?'<th>취소</th>':''))+'</tr>'+
   reqs.map(function(r){
     var btns='';
     if(admin){
@@ -441,7 +482,7 @@ function reqTable(reqs,admin,mine){
     (r.attachmentUrl?' <a href="'+esc(r.attachmentUrl)+'" target="_blank">증빙</a>':'')+'</td>'+
     (admin?'<td>'+btns+'</td>':(mine?'<td>'+((r.status==='승인완료'&&r.kind!=='휴가취소')
       ?'<button class="small danger" onclick="cancelReq(\''+r.id+'\')">취소 신청</button>':'')+'</td>':''))+'</tr>';
-  }).join('')+'</table>';
+  }).join('')+'</table></div>';
 }
 function renderReqs(){
   var reqs=filteredReqs();
@@ -485,9 +526,9 @@ function renderLookup(){
   emps.forEach(function(e){var c=e.company||'(회사 없음)';(groups[c]=groups[c]||[]).push(e)});
   $('lkSummary').innerHTML=Object.keys(groups).sort(function(a,b){return a.localeCompare(b,'ko')}).map(function(c){
     return '<h3 style="margin:16px 0 8px">'+esc(c)+' <span class="muted">('+groups[c].length+'명)</span></h3>'+
-    '<table><tr><th>직원</th><th>부서</th><th>총 연차</th><th>쓴 횟수</th><th>사용일수</th><th>남은 일수</th></tr>'+
+    '<div class="table-wrap"><table><tr><th>직원</th><th>부서</th><th>총 연차</th><th>쓴 횟수</th><th>사용일수</th><th>남은 일수</th></tr>'+
     groups[c].map(function(e){var b=balanceOf(e,year);
-      return '<tr><td><b>'+esc(e.name)+'</b> ('+esc(e.user)+')</td><td>'+esc(e.dept)+' '+esc(e.pos)+'</td><td>'+b.total+'일</td><td>'+b.count+'회</td><td>'+b.used+'일</td><td><b>'+b.remain+'일</b></td></tr>'}).join('')+'</table>';
+      return '<tr><td><b>'+esc(e.name)+'</b> ('+esc(e.user)+')</td><td>'+esc(e.dept)+' '+esc(e.pos)+'</td><td>'+b.total+'일</td><td>'+b.count+'회</td><td>'+b.used+'일</td><td><b>'+b.remain+'일</b></td></tr>'}).join('')+'</table></div>';
   }).join('')||'<p class="muted">해당 직원이 없습니다.</p>';
   var detail=adminData.requests.filter(function(r){
     return String(r.start).slice(0,4)===year&&(!comp||r.company===comp)&&(!eSel.value||String(r.empId)===eSel.value)});
@@ -497,7 +538,7 @@ function renderEmps(){
   var q=$('empQ').value.trim(),year=new Date().getFullYear();
   var emps=adminData.employees.filter(function(e){return !q||(e.name+e.user+e.company+e.dept).indexOf(q)>=0});
   $('empCount').textContent='직원 '+adminData.employees.length+'명';
-  $('empList').innerHTML='<table><tr><th>아이디</th><th>성명</th><th>회사명</th><th>부서·직책</th><th>총/사용/남은</th><th></th></tr>'+
+  $('empList').innerHTML='<div class="table-wrap"><table><tr><th>아이디</th><th>성명</th><th>회사명</th><th>부서·직책</th><th>총/사용/남은</th><th></th></tr>'+
     emps.map(function(e){var b=balanceOf(e,year);
       return '<tr><td>'+esc(e.user)+'</td><td><b>'+esc(e.name)+'</b>'+(e.isAdmin?' <span class="st st-승인완료">관리자·담당</span>':'')+'</td><td>'+esc(e.company)+'</td><td>'+esc(e.dept)+' '+esc(e.pos)+'</td>'+
       '<td><input type="number" step="0.5" min="0" value="'+b.total+'" id="total-'+e.id+'" style="width:76px;padding:7px;min-height:40px" aria-label="총 연차일수"> / '+b.used+' / <b>'+b.remain+'</b>일 '+
