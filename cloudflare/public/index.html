@@ -67,6 +67,7 @@ th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;f
 
 <section id="adminMain" style="display:none">
  <div class="row" style="margin-bottom:16px">
+  <button class="small" onclick="goCard('cardDay')">그날 휴가자</button>
   <button class="small" onclick="goCard('cardCal')">휴가 달력</button>
   <button class="small" onclick="goCard('cardReqs')">신청 목록</button>
   <button class="small" onclick="goCard('cardLookup')">휴가 조회</button>
@@ -83,6 +84,13 @@ th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;f
  <button onclick="testPush()">알림 시험</button></div>
  <p class="muted">담당자 폰 앱에서 관리자 로그인 후 위 버튼을 한 번 누르면, 컴퓨터가 꺼져 있어도 폰으로 푸쉬알림이 갑니다. (Firebase 설정 필요 — 설정 안내 참고)</p></div>
 
+ <div class="card" id="cardDay"><div class="row"><h2 style="margin:0">그날 휴가자 명단</h2><span style="flex:1"></span>
+  <input id="dayPick" type="date" style="width:auto" onchange="renderDayList()">
+  <button class="small" onclick="pickToday()">오늘</button>
+  <button class="small" onclick="exportDay()">엑셀 내보내기</button></div>
+  <p class="muted">날짜를 고르면 그날 휴가자 명단이 나옵니다. 반려 건은 빠지고, 상태로 승인완료/대기를 구분합니다.</p>
+  <div id="dayList" style="overflow-x:auto"></div></div>
+
  <div class="card" id="cardCal"><div class="row"><h2 style="margin:0">휴가 달력</h2><span style="flex:1"></span>
   <button class="small" onclick="moveMonth(-1)">◀ 이전 달</button><b id="calTitle"></b>
   <button class="small" onclick="moveMonth(1)">다음 달 ▶</button></div>
@@ -92,13 +100,18 @@ th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;f
  <div class="card" id="cardReqs"><h2>신청 목록</h2>
   <div class="row"><select id="fltStatus" style="width:auto" onchange="renderReqs()">
    <option value="">전체 상태</option><option>대기</option><option>담당승인</option><option>승인완료</option><option>반려</option></select>
-  <input id="fltQ" placeholder="이름·회사 검색" style="width:220px" oninput="renderReqs()"></div>
+  <input id="fltQ" placeholder="이름·회사·날짜 검색" style="width:220px" oninput="renderReqs()">
+  <label style="margin:0">기간</label><input id="fltFrom" type="date" style="width:auto" onchange="renderReqs()">
+  <span>~</span><input id="fltTo" type="date" style="width:auto" onchange="renderReqs()">
+  <button class="small" onclick="exportReqs()">엑셀 내보내기</button></div>
+  <p class="muted">검색 결과만 엑셀로 내려받습니다. 날짜는 휴가 기간이 겹치는 신청서를 찾습니다.</p>
   <div id="reqList" style="overflow-x:auto"></div></div>
 
  <div class="card" id="cardLookup"><h2>휴가 조회</h2>
   <p class="muted">개인별 휴가 쓴 횟수, 사용일자, 사용일수, 남은 일수 (승인완료 기준)</p>
   <div class="row"><select id="lkYear" style="width:auto" onchange="renderLookup()"></select>
-  <select id="lkEmp" style="width:auto" onchange="renderLookup()"></select></div>
+  <select id="lkEmp" style="width:auto" onchange="renderLookup()"></select>
+  <button class="small" onclick="exportLookup()">엑셀 내보내기</button></div>
   <div id="lkSummary" style="overflow-x:auto;margin-top:10px"></div>
   <div id="lkDetail" style="overflow-x:auto;margin-top:10px"></div></div>
 
@@ -124,7 +137,8 @@ th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;f
    <div><label>이미 사용한 연차</label><input id="mUsed" type="number" step="0.5" value="0"></div>
   </div>
   <p><button class="primary" onclick="saveEmployee()">직원 저장</button> <button onclick="clearEmployee()">새 직원 입력</button></p>
-  <div class="row"><b id="empCount"></b><input id="empQ" placeholder="검색" style="width:240px" oninput="renderEmps()"></div>
+  <div class="row"><b id="empCount"></b><input id="empQ" placeholder="이름·회사·부서 검색" style="width:240px" oninput="renderEmps()">
+  <button class="small" onclick="exportEmps()">엑셀 내보내기</button></div>
   <div id="empList" style="overflow:auto;max-height:560px;margin-top:10px"></div>
  </div>
 
@@ -235,7 +249,8 @@ function renderAdmin(){
   $('waitCount').textContent=wait;
   $('pendingBadge').style.display=wait?'':'none';
   $('pendingBadge').textContent='결재 대기 '+wait+'건';
-  renderCal(); renderReqs(); renderLookup(); renderEmps();
+  if(!$('dayPick').value)$('dayPick').value=today;
+  renderDayList(); renderCal(); renderReqs(); renderLookup(); renderEmps();
 }
 function moveMonth(n){calCursor.setMonth(calCursor.getMonth()+n);renderCal()}
 function renderCal(){
@@ -254,9 +269,70 @@ function renderCal(){
   $('cal').innerHTML=html;
 }
 function dayDetail(date){
-  var who=adminData.requests.filter(function(r){return onDate(r,date)});
+  $('dayPick').value=date; renderDayList();
+  var who=dayWho(adminData.requests,date);
   $('dayDetail').innerHTML='<b>'+date+' 휴가자 '+who.length+'명</b>'+
     (who.length?reqTable(who,false):'<p class="muted">없습니다.</p>');
+}
+
+function dayWho(reqs,date){return reqs.filter(function(r){return onDate(r,date)}).slice().sort(function(a,b){return String(a.name).localeCompare(String(b.name),'ko')})}
+function pickToday(){$('dayPick').value=todayStr();renderDayList()}
+function renderDayList(){
+  if(!adminData)return;
+  var date=$('dayPick').value||todayStr();
+  var who=dayWho(adminData.requests,date);
+  var done=who.filter(function(r){return r.status==='승인완료'}).length;
+  $('dayList').innerHTML='<p><b>'+esc(date)+' 휴가자 '+who.length+'명</b> <span class="muted">(승인완료 '+done+'명 · 결재 대기 '+(who.length-done)+'명)</span></p>'+
+    (who.length?reqTable(who,false):'<p class="muted">그날 휴가자가 없습니다.</p>');
+}
+function reqMatches(r,q,from,to,st){
+  var hay=[r.name,r.user,r.company,r.dept,r.pos,r.kind,r.status,r.start,r.end,String(r.createdAt||'').slice(0,10)].join(' ');
+  return (!st||r.status===st)&&(!q||hay.indexOf(q)>=0)&&(!from||r.end>=from)&&(!to||r.start<=to);
+}
+function filteredReqs(){
+  var st=$('fltStatus').value,q=$('fltQ').value.trim(),from=$('fltFrom').value,to=$('fltTo').value;
+  return adminData.requests.filter(function(r){return reqMatches(r,q,from,to,st)});
+}
+function reqExportRows(reqs){
+  return reqs.map(function(r){return {'신청자':r.name,'아이디':r.user,'회사명':r.company,'부서':r.dept,'직책':r.pos,
+    '구분':r.kind+(r.etc?' ('+r.etc+')':''),'시작일':r.start,'종료일':r.end,'일수':Number(r.days)||0,
+    '사유':r.reason,'상태':r.status,'반려사유':r.rejectReason||'','신청일':String(r.createdAt||'').slice(0,10)}});
+}
+function exportExcel(filename,rows){
+  if(!rows.length){toast('내보낼 내용이 없습니다.');return}
+  if(typeof XLSX!=='undefined'){
+    var ws=XLSX.utils.json_to_sheet(rows),wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,'휴가');
+    XLSX.writeFile(wb,filename);toast('엑셀 파일을 내려받았습니다.');return;
+  }
+  var cols=Object.keys(rows[0]);
+  var csv='\ufeff'+cols.join(',')+'\n'+rows.map(function(r){return cols.map(function(c){
+    return '"'+String(r[c]==null?'':r[c]).replace(/"/g,'""')+'"'}).join(',')}).join('\n');
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download=filename.replace(/\.xlsx$/,'.csv');a.click();URL.revokeObjectURL(a.href);
+}
+function exportReqs(){exportExcel('휴가신청목록_'+todayStr()+'.xlsx',reqExportRows(filteredReqs()))}
+function exportDay(){
+  var date=$('dayPick').value||todayStr();
+  exportExcel('그날휴가자_'+date+'.xlsx',reqExportRows(dayWho(adminData.requests,date)));
+}
+function exportLookup(){
+  var year=$('lkYear').value,sel=$('lkEmp').value;
+  var rows=adminData.employees.filter(function(e){return !sel||String(e.id)===sel}).map(function(e){
+    var b=balanceOf(e,year);
+    return {'연도':year,'직원':e.name,'아이디':e.user,'회사명':e.company,'부서':e.dept,'직책':e.pos,
+      '총 연차':b.total,'쓴 횟수':b.count,'사용일수':b.used,'남은 일수':b.remain};
+  });
+  exportExcel('휴가조회_'+year+'.xlsx',rows);
+}
+function exportEmps(){
+  var q=$('empQ').value.trim(),year=new Date().getFullYear();
+  var rows=adminData.employees.filter(function(e){return !q||(e.name+e.user+e.company+e.dept+e.pos).indexOf(q)>=0})
+    .map(function(e){var b=balanceOf(e,year);
+      return {'아이디':e.user,'성명':e.name,'회사명':e.company,'부서':e.dept,'직책':e.pos,
+        '총 연차':b.total,'사용':b.used,'남은 일수':b.remain}});
+  exportExcel('직원명단_'+todayStr()+'.xlsx',rows);
 }
 function reqTable(reqs,admin){
   return '<table><tr><th>신청자</th><th>회사·부서</th><th>구분</th><th>기간</th><th>일수</th><th>사유</th><th>상태</th><th>문서</th>'+(admin?'<th>결재</th>':'')+'</tr>'+
@@ -279,10 +355,7 @@ function reqTable(reqs,admin){
   }).join('')+'</table>';
 }
 function renderReqs(){
-  var st=$('fltStatus').value,q=$('fltQ').value.trim();
-  var reqs=adminData.requests.filter(function(r){
-    return (!st||r.status===st)&&(!q||(r.name+r.company+r.dept).indexOf(q)>=0);
-  });
+  var reqs=filteredReqs();
   $('reqList').innerHTML=reqs.length?reqTable(reqs,true):'<p class="muted">신청서가 없습니다.</p>';
 }
 function decide(id,action){
