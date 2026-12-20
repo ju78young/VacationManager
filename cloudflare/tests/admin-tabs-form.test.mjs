@@ -11,7 +11,7 @@ for (const tab of ['day', 'cal', 'reqs', 'lookup', 'emps', 'settings'])
   check(`탭 버튼 ${tab}`, html.includes(`data-admin-tab-btn="${tab}"`) && html.includes(`showAdminTab('${tab}')`));
 check('휴가조회 기본 숨김', html.includes('class="card tab-hidden" id="cardLookup" data-admin-tab="lookup"'));
 check('직원관리 기본 숨김', html.includes('class="card tab-hidden" id="cardEmps" data-admin-tab="emps"'));
-check('그날 휴가자만 기본 표시', html.includes('class="card" id="cardDay" data-admin-tab="day"'));
+check('오늘 휴가자만 기본 표시', html.includes('class="card" id="cardDay" data-admin-tab="day"'));
 check('탭 전환 함수', html.includes('function showAdminTab(tab)') && html.includes("classList.toggle('tab-hidden'"));
 check('휴가조회 회사 필터', html.includes('id="lkCompany"') && html.includes('전체 회사'));
 check('휴가조회 회사별 구분', html.includes('groups[c]') && html.includes("e.company===comp"));

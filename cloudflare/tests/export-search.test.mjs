@@ -1,4 +1,4 @@
-// 엑셀 내보내기·검색·그날 휴가자 명단 로직 테스트 (가짜 이름만 사용)
+// 엑셀 내보내기·검색·오늘 휴가자 명단 로직 테스트 (가짜 이름만 사용)
 import fs from 'node:fs';
 import assert from 'node:assert';
 
@@ -33,7 +33,7 @@ const reqs = [
   { name: '박민수', user: '박민수', company: '(주)강동비엠씨', dept: '부서3', pos: '경비', kind: '연차', etc: '', start: '2026-12-22', end: '2026-12-22', days: 1, reason: '', status: '반려', rejectReason: '인원', createdAt: '2026-12-19T02:00:00Z' },
 ];
 
-// 그날 명단: 반려 제외, 기간 겹침 포함
+// 오늘 휴가자 명단(날짜 선택): 반려 제외, 기간 겹침 포함
 assert.deepEqual(dayWho(reqs, '2026-12-22').map(r => r.name), ['김철수', '이영희']);
 assert.deepEqual(dayWho(reqs, '2026-12-24'), []);
 

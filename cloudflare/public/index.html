@@ -160,7 +160,7 @@ input,select,textarea{min-width:0}
 
 <section id="adminMain" style="display:none">
  <div class="row admin-nav" role="tablist" aria-label="관리자 메뉴">
-  <button class="small on" role="tab" aria-selected="true" data-admin-tab-btn="day" onclick="showAdminTab('day')">그날 휴가자</button>
+  <button class="small on" role="tab" aria-selected="true" data-admin-tab-btn="day" onclick="showAdminTab('day')">오늘 휴가자</button>
   <button class="small" role="tab" aria-selected="false" data-admin-tab-btn="cal" onclick="showAdminTab('cal')">휴가 달력</button>
   <button class="small" role="tab" aria-selected="false" data-admin-tab-btn="reqs" onclick="showAdminTab('reqs')">신청 목록</button>
   <button class="small" role="tab" aria-selected="false" data-admin-tab-btn="lookup" onclick="showAdminTab('lookup')">휴가 조회</button>
@@ -177,11 +177,11 @@ input,select,textarea{min-width:0}
  <button onclick="testPush()">알림 시험</button></div>
  <p class="muted">담당자 폰 앱에서 관리자 로그인 후 위 버튼을 한 번 누르면, 컴퓨터가 꺼져 있어도 폰으로 푸쉬알림이 갑니다. (Firebase 설정 필요 — 설정 안내 참고)</p></div>
 
- <div class="card" id="cardDay" data-admin-tab="day"><div class="row"><h2 style="margin:0">그날 휴가자 명단</h2><span style="flex:1"></span>
+ <div class="card" id="cardDay" data-admin-tab="day"><div class="row"><h2 style="margin:0">오늘 휴가자 명단</h2><span style="flex:1"></span>
   <input id="dayPick" type="date" style="width:auto" onchange="renderDayList()">
   <button class="small" onclick="pickToday()">오늘</button>
   <button class="small" onclick="exportDay()">엑셀 내보내기</button></div>
-  <p class="muted">날짜를 고르면 그날 휴가자 명단이 나옵니다. 반려 건은 빠지고, 상태로 승인완료/대기를 구분합니다.</p>
+  <p class="muted">날짜를 고르면 그 날짜의 휴가자 명단이 나옵니다. 반려 건은 빠지고, 상태로 승인완료/대기를 구분합니다.</p>
   <div id="dayList" style="overflow-x:auto"></div></div>
 
  <div class="card tab-hidden" id="cardCal" data-admin-tab="cal"><div class="row"><h2 style="margin:0">휴가 달력</h2><span style="flex:1"></span>
@@ -429,7 +429,7 @@ function renderDayList(){
   var who=dayWho(adminData.requests,date);
   var done=who.filter(function(r){return r.status==='승인완료'}).length;
   $('dayList').innerHTML='<p><b>'+esc(date)+' 휴가자 '+who.length+'명</b> <span class="muted">(승인완료 '+done+'명 · 결재 대기 '+(who.length-done)+'명)</span></p>'+
-    (who.length?reqTable(who,false):'<p class="muted">그날 휴가자가 없습니다.</p>');
+    (who.length?reqTable(who,false):'<p class="muted">휴가자가 없습니다.</p>');
 }
 function reqMatches(r,q,from,to,st){
   var hay=[r.name,r.user,r.company,r.dept,r.pos,r.kind,r.status,r.start,r.end,String(r.createdAt||'').slice(0,10)].join(' ');
@@ -468,7 +468,7 @@ function exportExcel(filename,rows){
 function exportReqs(){exportExcel('휴가신청목록_'+todayStr()+'.xlsx',reqExportRows(filteredReqs()))}
 function exportDay(){
   var date=$('dayPick').value||todayStr();
-  exportExcel('그날휴가자_'+date+'.xlsx',reqExportRows(dayWho(adminData.requests,date)));
+  exportExcel('오늘휴가자_'+date+'.xlsx',reqExportRows(dayWho(adminData.requests,date)));
 }
 function exportLookup(){
   var year=$('lkYear').value,sel=$('lkEmp').value,comp=$('lkCompany').value;
