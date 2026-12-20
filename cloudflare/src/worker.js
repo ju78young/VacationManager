@@ -60,7 +60,7 @@ const empPublic = e => ({ id: e.id, user: e.user, name: e.name, company: fullCom
 const reqPublic = r => ({ id: r.id, empId: r.emp_id, user: r.user, name: r.name, company: fullCompany(r.company),
   dept: r.dept, pos: r.pos, kind: r.kind, etc: r.etc, start: r.start, end: r.end, days: r.days,
   reason: r.reason, evidence: r.evidence, status: r.status, rejectReason: r.reject_reason,
-  cancelOf: r.cancel_of || '', createdAt: r.created_at, pdfUrl: '/api/pdf/' + r.id,
+  cancelOf: r.cancel_of || '', createdAt: r.created_at, decidedAt: r.decided_at || '', pdfUrl: '/api/pdf/' + r.id,
   attachmentUrl: r.attachment_key ? '/api/attachment/' + r.id : '' });
 
 function calcDays(kind, start, end, manual) {

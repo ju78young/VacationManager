@@ -440,9 +440,16 @@ function filteredReqs(){
   return adminData.requests.filter(function(r){return reqMatches(r,q,from,to,st)});
 }
 function reqExportRows(reqs){
-  return reqs.map(function(r){return {'신청자':r.name,'아이디':r.user,'회사명':r.company,'부서':r.dept,'직책':r.pos,
+  return reqs.map(function(r){
+    var emp=(typeof adminData!=='undefined'&&adminData)?adminData.employees.filter(function(e){return String(e.id)===String(r.empId)})[0]:null;
+    var b=emp?balanceOf(emp,String(r.start).slice(0,4)):{total:'',used:'',remain:''};
+    return {'신청자':r.name,'아이디':r.user,'회사명':r.company,'부서':r.dept,'직책':r.pos,
     '구분':r.kind+(r.etc?' ('+r.etc+')':''),'시작일':r.start,'종료일':r.end,'일수':Number(r.days)||0,
-    '사유':r.reason,'상태':r.status,'반려사유':r.rejectReason||'','신청일':String(r.createdAt||'').slice(0,10)}});
+    '총 연차':b.total,'사용일수(승인완료)':b.used,'남은 일수':b.remain,
+    '사유':r.reason,'증빙서류':r.evidence||'','상태':r.status,
+    '연차 차감':(r.status==='승인완료'&&r.kind!=='휴가취소')?'차감됨':(r.status==='취소완료'?'취소로 복원':'차감 안 됨'),
+    '반려사유':r.rejectReason||'','신청일':String(r.createdAt||'').slice(0,10),
+    '결재일':String(r.decidedAt||'').slice(0,10)};});
 }
 function exportExcel(filename,rows){
   if(!rows.length){toast('내보낼 내용이 없습니다.');return}
@@ -468,7 +475,9 @@ function exportLookup(){
   var rows=adminData.employees.filter(function(e){return (!sel||String(e.id)===sel)&&(!comp||e.company===comp)}).map(function(e){
     var b=balanceOf(e,year);
     return {'연도':year,'직원':e.name,'아이디':e.user,'회사명':e.company,'부서':e.dept,'직책':e.pos,
-      '총 연차':b.total,'쓴 횟수':b.count,'사용일수':b.used,'남은 일수':b.remain};
+      '총 연차':b.total,'쓴 횟수':b.count,'사용일수':b.used,'남은 일수':b.remain,
+      '사용일자':adminData.requests.filter(function(r){return String(r.empId)===String(e.id)&&r.status==='승인완료'&&r.kind!=='휴가취소'&&String(r.start).slice(0,4)===String(year)})
+        .map(function(r){return r.start+'~'+r.end+'('+r.days+'일)'}).join(', ')};
   });
   exportExcel('휴가조회_'+year+'.xlsx',rows);
 }
