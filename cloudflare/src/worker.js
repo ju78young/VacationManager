@@ -236,10 +236,12 @@ td{text-align:center;word-break:break-all}
 </div></body></html>`;
 }
 // ---------- 첫 실행 시 데이터베이스 자동 준비 (schema.sql 수동 실행 불필요) ----------
-let schemaReady = null;
-function ensureSchema(db) {
-  if (!schemaReady) {
-    schemaReady = (async () => {
+// Promise를 전역에 저장하면 다른 요청에서 재사용돼 Cloudflare cross-request 오류가 난다.
+// 완료 여부(boolean)만 기억하고, 초기화는 각 요청 안에서 실행한다.
+let schemaDone = false;
+async function ensureSchema(db) {
+  if (schemaDone) return;
+  {
       const stmts = [
         `CREATE TABLE IF NOT EXISTS employees (
           id TEXT PRIMARY KEY, user TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
@@ -271,9 +273,8 @@ function ensureSchema(db) {
       await db.prepare("UPDATE requests SET status='승인완료' WHERE status='담당승인'").run();
       await db.prepare(`UPDATE requests SET status='취소완료' WHERE status='승인완료' AND kind<>'휴가취소'
         AND id IN (SELECT cancel_of FROM requests WHERE kind='휴가취소' AND status='승인완료')`).run();
-    })().catch(e => { schemaReady = null; throw e; });
+    schemaDone = true;
   }
-  return schemaReady;
 }
 
 // ---------- API ----------
