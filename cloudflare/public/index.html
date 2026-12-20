@@ -33,7 +33,7 @@ textarea{min-height:0}
 table{width:100%;border-collapse:collapse;font-size:15px}th,td{border-bottom:1px solid #e0f2fe;padding:10px 8px;text-align:left;vertical-align:top}
 th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10px;font-weight:700;font-size:13px;white-space:nowrap}
 .st-대기{background:#fef3c7;color:#92400e}.st-담당승인{background:#dbeafe;color:#1e40af}
-.st-승인완료{background:#dcfce7;color:#166534}.st-반려{background:#fee2e2;color:#991b1b}
+.st-승인완료{background:#dcfce7;color:#166534}.st-반려{background:#fee2e2;color:#991b1b}.st-취소완료{background:#e5e7eb;color:#374151}
 .big{font-size:32px;font-weight:800;line-height:1.2}.muted{color:#475569}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .bal{display:flex;gap:8px;flex-wrap:wrap}.bal span{background:#e0f2fe;border-radius:10px;padding:10px 16px;font-weight:700;font-size:17px}
 .bal span:last-child{background:#ffedd5;color:#9a3412}
@@ -66,7 +66,7 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
 #toast{position:fixed;right:18px;bottom:18px;background:var(--blue-d);color:#fff;padding:16px 20px;border-radius:14px;display:none;z-index:99;max-width:90vw}
 </style></head><body>
 <header><h1>연차관리</h1><span>클라우드판</span><span style="flex:1"></span>
-<span class="badge" id="pendingBadge" style="display:none"></span>
+<button class="badge" id="pendingBadge" style="display:none;border:0;min-height:40px" onclick="goPending()" title="결재 대기 신청서 보기"></button>
 <button class="small" id="logoutBtn" style="display:none" onclick="logout()">로그아웃</button></header>
 <main>
 <section id="loginCard" class="card">
@@ -121,7 +121,7 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
  <div class="card" id="cardSummary"><div class="row">
    <div>오늘 휴가자<div class="big"><span id="todayCount">0</span>명</div><div class="muted" id="todayNames"></div></div>
    <span style="flex:1"></span>
-   <div>결재 대기<div class="big"><span id="waitCount">0</span>건</div></div>
+   <div><button onclick="goPending()" style="border:0;padding:6px 10px;text-align:left">결재 대기<div class="big"><span id="waitCount">0</span>건</div><span class="muted">눌러서 보기</span></button></div>
  </div><p id="pushStatus" style="font-weight:700"></p>
  <div class="row"><button onclick="registerThisDevice()">이 기기를 담당자 알림 기기로 등록</button>
  <button onclick="testPush()">알림 시험</button></div>
@@ -142,7 +142,7 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
 
  <div class="card" id="cardReqs"><h2>신청 목록</h2>
   <div class="row"><select id="fltStatus" style="width:auto" onchange="renderReqs()">
-   <option value="">전체 상태</option><option>대기</option><option>담당승인</option><option>승인완료</option><option>반려</option></select>
+   <option value="">전체 상태</option><option>대기</option><option>담당승인</option><option>승인완료</option><option>반려</option><option>취소완료</option></select>
   <input id="fltQ" placeholder="이름·회사·날짜 검색" style="width:220px" oninput="renderReqs()">
   <label style="margin:0">기간</label><input id="fltFrom" type="date" style="width:auto" onchange="renderReqs()">
   <span>~</span><input id="fltTo" type="date" style="width:auto" onchange="renderReqs()">
@@ -170,7 +170,7 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
    <button class="primary" onclick="importExcel()">명부 가져오기</button></div>
    <p id="impMsg" style="font-weight:700"></p>
   </div>
-  <input type="hidden" id="empId">
+  <div id="empForm"><input type="hidden" id="empId">
   <div class="grid">
    <div><label>성명</label><input id="mName"></div><div><label>아이디 (비우면 성명 그대로, 동명이인 이름1·이름2)</label><input id="mUser" placeholder="예: 김철수1"></div>
    <div><label>비밀번호 (새 직원은 비우면 1234, 수정 시 비우면 그대로)</label><input id="mPw"></div>
@@ -179,7 +179,7 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
    <div><label>올해 총 연차일수</label><input id="mTotal" type="number" step="0.5" value="15"></div>
    <div><label>이미 사용한 연차</label><input id="mUsed" type="number" step="0.5" value="0"></div>
   </div>
-  <p><button class="primary" onclick="saveEmployee()">직원 저장</button> <button onclick="clearEmployee()">새 직원 입력</button></p>
+  <p><button class="primary" onclick="saveEmployee()">직원 저장</button> <button onclick="clearEmployee()">새 직원 입력</button> <span id="empSaveMsg" style="font-weight:700"></span></p></div>
   <div class="row"><b id="empCount"></b><input id="empQ" placeholder="이름·회사·부서 검색" style="width:240px" oninput="renderEmps()">
   <button class="small" onclick="exportEmps()">엑셀 내보내기</button></div>
   <div id="empList" style="overflow:auto;max-height:560px;margin-top:10px"></div>
@@ -238,7 +238,7 @@ function loadMe(){
     $('empInfo').textContent=[e.company,e.dept,e.pos,e.user].filter(Boolean).join(' · ');
     $('empBal').innerHTML='<span>총 연차 <b>'+b.total+'</b>일</span><span>사용 <b>'+b.used+'</b>일</span><span>남은 연차 <b>'+b.remain+'</b>일</span>';
     $('pwNotice').style.display=e.mustChange?'':'none';
-    $('myList').innerHTML=r.requests.length?reqTable(r.requests,false):'<p class="muted">신청 내역이 없습니다.</p>';
+    $('myList').innerHTML=r.requests.length?reqTable(r.requests,false,true):'<p class="muted">신청 내역이 없습니다.</p>';
   }).catch(function(e){toast(e.message)});
 }
 function syncEnd(){ if($('fStart').value) $('fEnd').value=$('fStart').value; }
@@ -268,6 +268,14 @@ function submitReq(){
     rd.readAsDataURL(file);
   } else send();
 }
+function cancelReq(id){
+  var reason=prompt('휴가 취소 사유를 입력해 주세요. 승인되면 사용일수가 복원됩니다.');
+  if(reason===null)return;
+  api('submit',{token:token,cancelOf:id,reason:reason}).then(function(r){
+    toast('취소 신청을 제출했습니다. 담당자 알림 '+(r.pushSent?r.pushSent+'대 발송':'설정 전이라 미발송'));
+    loadMe();
+  }).catch(function(e){toast(e.message)});
+}
 function changePw(){
   api('changePassword',{token:token,currentPw:$('pwCur').value,newPw:$('pwNew').value})
     .then(function(){$('pwMsg').textContent='바꿨습니다.';loadMe()})
@@ -279,6 +287,11 @@ function changeAdminPw(){
     .catch(function(e){$('aPwMsg').textContent=e.message});
 }
 function goCard(id){$(id).scrollIntoView({behavior:'smooth'})}
+function goPending(){
+  $('fltStatus').value=''; renderReqs();
+  goCard('cardReqs');
+  toast('결재 대기 신청서는 신청 목록에서 담당 승인 → 팀장 승인 순서로 눌러 주세요.');
+}
 function loadAdmin(){
   api('adminData',{token:token}).then(function(r){
     adminData=r;
@@ -290,7 +303,7 @@ function loadAdmin(){
   }).catch(function(e){toast(e.message)});
 }
 function todayStr(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
-function onDate(r,date){return r.start<=date && date<=r.end && r.status!=='반려'}
+function onDate(r,date){return r.start<=date && date<=r.end && r.status!=='반려' && r.status!=='취소완료' && r.kind!=='휴가취소'}
 function renderAdmin(){
   var reqs=adminData.requests, today=todayStr();
   var todays=reqs.filter(function(r){return onDate(r,today)&&r.status==='승인완료'});
@@ -385,15 +398,15 @@ function exportEmps(){
         '총 연차':b.total,'사용':b.used,'남은 일수':b.remain}});
   exportExcel('직원명단_'+todayStr()+'.xlsx',rows);
 }
-function reqTable(reqs,admin){
-  return '<table><tr><th>신청자</th><th>회사·부서</th><th>구분</th><th>기간</th><th>일수</th><th>사유</th><th>상태</th><th>문서</th>'+(admin?'<th>결재</th>':'')+'</tr>'+
+function reqTable(reqs,admin,mine){
+  return '<table><tr><th>신청자</th><th>회사·부서</th><th>구분</th><th>기간</th><th>일수</th><th>사유</th><th>상태</th><th>문서</th>'+(admin?'<th>결재</th>':(mine?'<th>취소</th>':''))+'</tr>'+
   reqs.map(function(r){
     var btns='';
     if(admin){
       if(r.status==='대기')btns+='<button class="small good" onclick="decide(\''+r.id+'\',\'approve1\')">담당 승인</button> ';
       if(r.status==='담당승인')btns+='<button class="small good" onclick="decide(\''+r.id+'\',\'approve2\')">팀장 승인</button> ';
       if(r.status!=='승인완료'&&r.status!=='반려')btns+='<button class="small danger" onclick="rejectReq(\''+r.id+'\')">반려</button> ';
-      btns+='<button class="small" onclick="decide(\''+r.id+'\',\'delete\')">삭제</button>';
+      btns+='<button class="small danger" onclick="decide(\''+r.id+'\',\'delete\')">신청 삭제</button>';
     }
     return '<tr><td><b>'+esc(r.name)+'</b><br><span class="muted">'+esc(r.user)+'</span></td>'+
     '<td>'+esc(r.company)+'<br>'+esc(r.dept)+' '+esc(r.pos)+'</td>'+
@@ -402,7 +415,8 @@ function reqTable(reqs,admin){
     '<td><span class="st st-'+esc(r.status)+'">'+esc(r.status)+'</span></td>'+
     '<td>'+(r.pdfUrl?'<a href="'+esc(r.pdfUrl)+'" target="_blank">PDF</a>':'')+
     (r.attachmentUrl?' <a href="'+esc(r.attachmentUrl)+'" target="_blank">증빙</a>':'')+'</td>'+
-    (admin?'<td>'+btns+'</td>':'')+'</tr>';
+    (admin?'<td>'+btns+'</td>':(mine?'<td>'+((r.status==='승인완료'&&r.kind!=='휴가취소')
+      ?'<button class="small danger" onclick="cancelReq(\''+r.id+'\')">취소 신청</button>':'')+'</td>':''))+'</tr>';
   }).join('')+'</table>';
 }
 function renderReqs(){
@@ -420,7 +434,7 @@ function rejectReq(id){
 function balanceOf(emp,year){
   var used=Number(emp.usedBase)||0,count=0;
   adminData.requests.forEach(function(r){
-    if(String(r.empId)===String(emp.id)&&r.status==='승인완료'&&String(r.start).slice(0,4)===String(year)){used+=Number(r.days)||0;count++}
+    if(String(r.empId)===String(emp.id)&&r.status==='승인완료'&&r.kind!=='휴가취소'&&String(r.start).slice(0,4)===String(year)){used+=Number(r.days)||0;count++}
   });
   return{total:emp.total,used:used,remain:emp.total-used,count:count};
 }
@@ -448,21 +462,31 @@ function renderEmps(){
   $('empList').innerHTML='<table><tr><th>아이디</th><th>성명</th><th>회사명</th><th>부서·직책</th><th>총/사용/남은</th><th></th></tr>'+
     emps.map(function(e){var b=balanceOf(e,year);
       return '<tr><td>'+esc(e.user)+'</td><td><b>'+esc(e.name)+'</b></td><td>'+esc(e.company)+'</td><td>'+esc(e.dept)+' '+esc(e.pos)+'</td>'+
-      '<td>'+b.total+' / '+b.used+' / <b>'+b.remain+'</b>일</td>'+
+      '<td><input type="number" step="0.5" min="0" value="'+b.total+'" id="total-'+e.id+'" style="width:76px;padding:7px;min-height:40px" aria-label="총 연차일수"> / '+b.used+' / <b>'+b.remain+'</b>일 '+
+      '<button class="small good" onclick="saveTotal(\''+e.id+'\')">연차 저장</button></td>'+
       '<td><button class="small" onclick="editEmployee(\''+e.id+'\')">수정</button> '+
       '<button class="small danger" onclick="deleteEmployee(\''+e.id+'\')">삭제</button></td></tr>'}).join('')+'</table>';
+}
+function saveTotal(id){
+  var e=adminData.employees.filter(function(x){return String(x.id)===String(id)})[0]; if(!e)return;
+  var total=$('total-'+id).value;
+  if(total===''||Number(total)<0){toast('연차일수를 확인해 주세요.');return}
+  api('saveEmployee',{token:token,employee:{id:e.id,name:e.name,user:e.user,pw:'',company:e.company,
+    dept:e.dept,pos:e.pos,total:total,usedBase:e.usedBase}})
+    .then(function(){toast(e.name+'님 총 연차 '+total+'일로 저장했습니다.');loadAdmin()})
+    .catch(function(err){toast(err.message)});
 }
 function editEmployee(id){
   var e=adminData.employees.filter(function(x){return String(x.id)===String(id)})[0]; if(!e)return;
   $('empId').value=e.id;$('mName').value=e.name;$('mUser').value=e.user;$('mPw').value='';
   $('mCompany').value=e.company;$('mDept').value=e.dept;$('mPos').value=e.pos;
-  $('mTotal').value=e.total;$('mUsed').value=e.usedBase; goCard('cardEmps');
+  $('mTotal').value=e.total;$('mUsed').value=e.usedBase; goCard('empForm'); $('mTotal').focus();
 }
 function clearEmployee(){['empId','mName','mUser','mPw','mCompany','mDept','mPos'].forEach(function(id){$(id).value=''});$('mTotal').value=15;$('mUsed').value=0}
 function saveEmployee(){
   api('saveEmployee',{token:token,employee:{id:$('empId').value,name:$('mName').value.trim(),user:$('mUser').value.trim(),
     pw:$('mPw').value,company:$('mCompany').value.trim(),dept:$('mDept').value.trim(),pos:$('mPos').value.trim(),
-    total:$('mTotal').value,usedBase:$('mUsed').value}}).then(function(r){toast('저장했습니다. 아이디: '+(r.user||''));clearEmployee();loadAdmin()})
+    total:$('mTotal').value,usedBase:$('mUsed').value}}).then(function(r){toast('저장했습니다. 아이디: '+(r.user||''));$('empSaveMsg').textContent='저장했습니다.';clearEmployee();loadAdmin()})
     .catch(function(e){toast(e.message)});
 }
 function deleteEmployee(id){

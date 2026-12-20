@@ -60,7 +60,7 @@ const empPublic = e => ({ id: e.id, user: e.user, name: e.name, company: fullCom
 const reqPublic = r => ({ id: r.id, empId: r.emp_id, user: r.user, name: r.name, company: fullCompany(r.company),
   dept: r.dept, pos: r.pos, kind: r.kind, etc: r.etc, start: r.start, end: r.end, days: r.days,
   reason: r.reason, evidence: r.evidence, status: r.status, rejectReason: r.reject_reason,
-  createdAt: r.created_at, pdfUrl: '/api/pdf/' + r.id,
+  cancelOf: r.cancel_of || '', createdAt: r.created_at, pdfUrl: '/api/pdf/' + r.id,
   attachmentUrl: r.attachment_key ? '/api/attachment/' + r.id : '' });
 
 function calcDays(kind, start, end, manual) {
@@ -72,7 +72,7 @@ function calcDays(kind, start, end, manual) {
 }
 async function balance(db, emp, year) {
   const row = await db.prepare(
-    "SELECT COALESCE(SUM(days),0) used, COUNT(*) cnt FROM requests WHERE emp_id=? AND status='승인완료' AND substr(start,1,4)=?")
+    "SELECT COALESCE(SUM(days),0) used, COUNT(*) cnt FROM requests WHERE emp_id=? AND status='승인완료' AND kind<>'휴가취소' AND substr(start,1,4)=?")
     .bind(emp.id, String(year)).first();
   const used = (emp.used_base || 0) + (row.used || 0);
   return { total: emp.total, used, remain: emp.total - used, count: row.cnt };
@@ -152,7 +152,7 @@ function formHtml(r, set, bal) {
   const ap1 = r.status === '담당승인' || r.status === '승인완료' ? '승인' : '';
   const ap2 = r.status === '승인완료' ? '승인' : '';
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>연차계</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${r.kind === '휴가취소' ? '휴가취소신청서' : '연차계'}</title>
 <style>
 *{box-sizing:border-box}
 body{font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#111;margin:0;background:#eef2f5}
@@ -191,7 +191,7 @@ tr.tall td{height:30mm;vertical-align:middle}
 <div class="toolbar"><button onclick="window.print()">인쇄 / PDF로 저장</button></div>
 <div class="sheet">
 <div class="mgmt">관리번호&nbsp; ${escHtml(mgmtNo)}</div>
-<h1>연차계</h1>
+<h1${r.kind === '휴가취소' ? ' style="letter-spacing:6px;text-indent:6px;font-size:34px"' : ''}>${r.kind === '휴가취소' ? '휴가취소신청서' : '연차계'}</h1>
 <table>
 ${cell('회사명', fullCompany(r.company || set.company || ''))}
 ${cell('소속(부서)', r.dept)}${cell('직위', r.pos)}${cell('성명', r.name)}
@@ -228,7 +228,7 @@ function ensureSchema(db) {
           dept TEXT, pos TEXT, kind TEXT, etc TEXT, start TEXT, end TEXT,
           days REAL, reason TEXT, evidence TEXT, status TEXT DEFAULT '대기',
           reject_reason TEXT DEFAULT '', created_at TEXT, decided_at TEXT DEFAULT '',
-          attachment_key TEXT DEFAULT '', attachment_name TEXT DEFAULT '')`,
+          attachment_key TEXT DEFAULT '', attachment_name TEXT DEFAULT '', cancel_of TEXT DEFAULT '')`,
         `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
         `CREATE TABLE IF NOT EXISTS devices (
           token TEXT PRIMARY KEY, platform TEXT DEFAULT '', user TEXT, updated_at TEXT)`,
@@ -241,6 +241,7 @@ function ensureSchema(db) {
           ('approver1','담당'), ('approver2','팀장'), ('company','')`,
       ];
       for (const sql of stmts) await db.prepare(sql).run();
+      try { await db.prepare("ALTER TABLE requests ADD COLUMN cancel_of TEXT DEFAULT ''").run(); } catch (e) {}
     })().catch(e => { schemaReady = null; throw e; });
   }
   return schemaReady;
@@ -275,6 +276,24 @@ async function handleApi(req, env, action) {
       const s = await auth(req, db, 'employee');
       const emp = await db.prepare('SELECT * FROM employees WHERE user=?').bind(s.user).first();
       if (!emp) return err('직원 정보를 찾을 수 없습니다.', 404);
+      if (p.cancelOf) {
+        const orig = await db.prepare('SELECT * FROM requests WHERE id=?').bind(p.cancelOf).first();
+        if (!orig || orig.user !== emp.user) return err('취소할 신청서를 찾을 수 없습니다.', 404);
+        if (orig.status !== '승인완료' || orig.kind === '휴가취소')
+          return err('승인완료된 휴가만 취소 신청할 수 있습니다.');
+        const dup = await db.prepare(
+          "SELECT id FROM requests WHERE cancel_of=? AND status IN ('대기','담당승인')").bind(orig.id).first();
+        if (dup) return err('이미 취소 신청이 결재 대기 중입니다.');
+        const cid = crypto.randomUUID();
+        await db.prepare(`INSERT INTO requests(id,emp_id,user,name,company,dept,pos,kind,etc,start,end,days,reason,evidence,status,created_at,attachment_key,attachment_name,cancel_of)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?, '대기', ?,'','',?)`)
+          .bind(cid, emp.id, emp.user, emp.name, fullCompany(emp.company), emp.dept, emp.pos,
+            '휴가취소', orig.kind, orig.start, orig.end, orig.days,
+            p.reason || '휴가 취소 신청', '', new Date().toISOString(), orig.id).run();
+        const pushSent = await sendPush(env, db, '새 휴가 취소 신청',
+          `${emp.name}님 ${orig.start} ~ ${orig.end} (${orig.days}일) 취소 신청이 들어왔습니다.`).catch(() => 0);
+        return json({ ok: true, id: cid, pushSent });
+      }
       if (!p.start || !p.end || p.end < p.start) return err('날짜를 확인해 주세요.');
       const days = calcDays(p.kind, p.start, p.end, p.days);
       if (!(days > 0)) return err('사용 일수가 0입니다. 날짜를 확인해 주세요.');
@@ -336,6 +355,11 @@ async function handleApi(req, env, action) {
       else return err('지금 상태에서는 할 수 없는 결재입니다.');
       await db.prepare('UPDATE requests SET status=?,reject_reason=?,decided_at=? WHERE id=?')
         .bind(status, p.reason || r.reject_reason || '', new Date().toISOString(), p.id).run();
+      if (status === '승인완료' && r.kind === '휴가취소' && r.cancel_of) {
+        // 취소 승인: 원래 휴가를 취소완료로 바꿔 연차 카운터에서 빠지게 한다
+        await db.prepare("UPDATE requests SET status='취소완료',decided_at=? WHERE id=?")
+          .bind(new Date().toISOString(), r.cancel_of).run();
+      }
       return json({ ok: true, status });
     }
     case 'saveEmployee': {
