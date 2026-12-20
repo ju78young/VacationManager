@@ -66,7 +66,7 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
 }
 
 /* 모바일: 가로 넘침 방지 + 표 가로 스크롤 */
-html,body{overflow-x:hidden;max-width:100%}
+html,body{overflow-x:hidden;max-width:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .grid>*{min-width:0}
 input,select,textarea{min-width:0}
 @media(max-width:700px){
@@ -94,9 +94,10 @@ input,select,textarea{min-width:0}
  .admin-nav button{padding:9px 13px;min-height:44px}
  .table-wrap{margin:0 -4px;padding-bottom:4px}
  .table-wrap table{min-width:660px}
- #empList .table-wrap table{min-width:820px}
- th,td{padding:8px 7px;white-space:nowrap}
- td{white-space:normal}
+ #empList .table-wrap table{min-width:760px}
+ th,td{padding:8px 7px;white-space:nowrap;vertical-align:middle}
+ td button.small{padding:7px 10px;min-height:38px;font-size:14px;white-space:nowrap;vertical-align:middle}
+ td input[type=number]{width:64px!important;padding:6px!important;min-height:38px!important;vertical-align:middle}
  .cal{gap:3px}.cal .day{min-height:60px;padding:3px;font-size:13px}
  .cal .who{font-size:10px;padding:1px 3px}
  .cal .dow{padding:3px;font-size:13px}
