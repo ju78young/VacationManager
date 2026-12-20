@@ -32,8 +32,7 @@ textarea{min-height:0}
 @media(max-width:700px){.grid{grid-template-columns:1fr}.submit-grid{grid-template-columns:1fr 1fr}}
 table{width:100%;border-collapse:collapse;font-size:15px}th,td{border-bottom:1px solid #e0f2fe;padding:10px 8px;text-align:left;vertical-align:top}
 th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10px;font-weight:700;font-size:13px;white-space:nowrap}
-.st-대기{background:#fef3c7;color:#92400e}.st-담당승인{background:#dbeafe;color:#1e40af}
-.st-승인완료{background:#dcfce7;color:#166534}.st-반려{background:#fee2e2;color:#991b1b}.st-취소완료{background:#e5e7eb;color:#374151}
+.st-대기{background:#fef3c7;color:#92400e}.st-승인완료{background:#dcfce7;color:#166534}.st-반려{background:#fee2e2;color:#991b1b}.st-취소완료{background:#e5e7eb;color:#374151}
 .big{font-size:32px;font-weight:800;line-height:1.2}.muted{color:#475569}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .bal{display:flex;gap:8px;flex-wrap:wrap}.bal span{background:#e0f2fe;border-radius:10px;padding:10px 16px;font-weight:700;font-size:17px}
 .bal span:last-child{background:#ffedd5;color:#9a3412}
@@ -142,7 +141,7 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
 
  <div class="card" id="cardReqs"><h2>신청 목록</h2>
   <div class="row"><select id="fltStatus" style="width:auto" onchange="renderReqs()">
-   <option value="">전체 상태</option><option>대기</option><option>담당승인</option><option>승인완료</option><option>반려</option><option>취소완료</option></select>
+   <option value="">전체 상태</option><option>대기</option><option>승인완료</option><option>반려</option><option>취소완료</option></select>
   <input id="fltQ" placeholder="이름·회사·날짜 검색" style="width:220px" oninput="renderReqs()">
   <label style="margin:0">기간</label><input id="fltFrom" type="date" style="width:auto" onchange="renderReqs()">
   <span>~</span><input id="fltTo" type="date" style="width:auto" onchange="renderReqs()">
@@ -187,8 +186,7 @@ th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10p
 
  <div class="card" id="cardSettings"><h2>설정</h2>
   <div class="grid">
-   <div><label>결재 1칸 이름</label><input id="sAp1"></div>
-   <div><label>결재 2칸 이름</label><input id="sAp2"></div>
+   <div><label>결재 담당 이름</label><input id="sAp1"></div>
   </div>
   <p><button class="primary" onclick="saveSettings()">설정 저장</button></p>
   <h3>관리자 비밀번호 바꾸기</h3>
@@ -290,12 +288,12 @@ function goCard(id){$(id).scrollIntoView({behavior:'smooth'})}
 function goPending(){
   $('fltStatus').value=''; renderReqs();
   goCard('cardReqs');
-  toast('결재 대기 신청서는 신청 목록에서 담당 승인 → 팀장 승인 순서로 눌러 주세요.');
+  toast('결재 대기 신청서는 신청 목록에서 담당 승인 버튼을 눌러 주세요.');
 }
 function loadAdmin(){
   api('adminData',{token:token}).then(function(r){
     adminData=r;
-    $('sAp1').value=r.settings.approver1; $('sAp2').value=r.settings.approver2;
+    $('sAp1').value=r.settings.approver1;
     $('pushStatus').textContent=r.push.configured?
       '푸쉬알림 설정됨 · 등록 기기 '+r.push.devices+'대':
       '푸쉬알림 아직 설정 안 됨 (Firebase 설정 후 담당자 기기 등록 필요) · 등록 기기 '+r.push.devices+'대';
@@ -309,7 +307,7 @@ function renderAdmin(){
   var todays=reqs.filter(function(r){return onDate(r,today)&&r.status==='승인완료'});
   $('todayCount').textContent=todays.length;
   $('todayNames').textContent=todays.map(function(r){return r.name}).join(', ');
-  var wait=reqs.filter(function(r){return r.status==='대기'||r.status==='담당승인'}).length;
+  var wait=reqs.filter(function(r){return r.status==='대기'}).length;
   $('waitCount').textContent=wait;
   $('pendingBadge').style.display=wait?'':'none';
   $('pendingBadge').textContent='결재 대기 '+wait+'건';
@@ -404,7 +402,6 @@ function reqTable(reqs,admin,mine){
     var btns='';
     if(admin){
       if(r.status==='대기')btns+='<button class="small good" onclick="decide(\''+r.id+'\',\'approve1\')">담당 승인</button> ';
-      if(r.status==='담당승인')btns+='<button class="small good" onclick="decide(\''+r.id+'\',\'approve2\')">팀장 승인</button> ';
       if(r.status!=='승인완료'&&r.status!=='반려')btns+='<button class="small danger" onclick="rejectReq(\''+r.id+'\')">반려</button> ';
       btns+='<button class="small danger" onclick="decide(\''+r.id+'\',\'delete\')">신청 삭제</button>';
     }
@@ -555,7 +552,7 @@ function importExcel(){
   }).catch(function(e){$('impMsg').textContent='가져오기 중단: '+e.message+' 다시 가져오기를 누르면 이어서 등록됩니다.'});
 }
 function saveSettings(){
-  api('adminSettings',{token:token,approver1:$('sAp1').value,approver2:$('sAp2').value})
+  api('adminSettings',{token:token,approver1:$('sAp1').value})
     .then(function(){toast('설정을 저장했습니다.')}).catch(function(e){toast(e.message)});
 }
 function registerThisDevice(){
@@ -582,7 +579,7 @@ function demoApi(action,p){
               {id:'r2',empId:'2',user:'김철수2',name:'김철수',company:'회사B',dept:'부서2',pos:'미화',kind:'반차',etc:'',start:today,end:today,days:0.5,reason:'병원',evidence:'',status:'대기',rejectReason:'',createdAt:today,pdfUrl:'#',attachmentUrl:''}];
     if(action==='login')resolve({token:'demo',role:p.user==='admin'?'admin':'employee'});
     else if(action==='me')resolve({role:'employee',employee:emps[0],balance:{total:17,used:1,remain:16,count:1},requests:reqs});
-    else if(action==='adminData')resolve({employees:emps,requests:reqs,settings:{approver1:'담당',approver2:'팀장',company:''},push:{configured:false,devices:0}});
+    else if(action==='adminData')resolve({employees:emps,requests:reqs,settings:{approver1:'담당',company:''},push:{configured:false,devices:0}});
     else resolve({ok:true,sent:0,added:0,updated:0});
   });
 }

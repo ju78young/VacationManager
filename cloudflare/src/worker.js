@@ -150,7 +150,6 @@ function formHtml(r, set, bal) {
   const cell = (label, value, cls) =>
     `<tr${cls ? ` class="${cls}"` : ''}><th>${label}</th><td>${escHtml(value)}</td></tr>`;
   const ap1 = r.status === '담당승인' || r.status === '승인완료' ? '승인' : '';
-  const ap2 = r.status === '승인완료' ? '승인' : '';
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${r.kind === '휴가취소' ? '휴가취소신청서' : '연차계'}</title>
 <style>
@@ -167,8 +166,8 @@ th,td{border:1.6px solid #222;padding:4.6mm 4mm;font-size:17px;line-height:1.45}
 th{background:#e7eff5;width:38mm;text-align:center;letter-spacing:2px}
 td{text-align:center}
 tr.tall td{height:30mm;vertical-align:middle}
-.sign{margin-top:7mm}
-.sign th{width:50%;padding:3mm}
+.sign{width:50%;margin:7mm auto 0}
+.sign th{padding:3mm}
 .sign td{height:24mm;font-size:19px;font-weight:700}
 .foot{margin-top:auto;text-align:center}
 .foot .date{font-size:18px;margin:8mm 0 4mm}
@@ -200,8 +199,8 @@ ${cell('기간', r.start + ' ~ ' + r.end)}${cell('사용 일수', r.days + '일'
 ${cell('연차현황', bal ? `총 ${bal.total}일 / 사용 ${bal.used}일 / 남은 ${bal.remain}일` : '')}
 ${cell('사유', r.reason, 'tall')}${cell('증빙', r.evidence)}
 </table>
-<table class="sign"><tr><th>${escHtml(set.approver1 || '담당')}</th><th>${escHtml(set.approver2 || '팀장')}</th></tr>
-<tr><td>${ap1}</td><td>${ap2}</td></tr></table>
+<table class="sign"><tr><th>${escHtml(set.approver1 || '담당')}</th></tr>
+<tr><td>${ap1}</td></tr></table>
 <div class="foot">
 <p class="date">${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일</p>
 <p class="name">신청인&nbsp; <u>${escHtml(r.name)}</u> (인)</p>
@@ -238,10 +237,14 @@ function ensureSchema(db) {
         `INSERT OR IGNORE INTO settings(key,value) VALUES
           ('adminSalt','7fc3f4845cde8adcc588a04921a5a51c'),
           ('adminPwHash','86acf6bd9833cac9467994c1453a90538fc809f77cd7abe2c8759da1dcdba7ee'),
-          ('approver1','담당'), ('approver2','팀장'), ('company','')`,
+          ('approver1','담당'), ('company','')`,
       ];
       for (const sql of stmts) await db.prepare(sql).run();
       try { await db.prepare("ALTER TABLE requests ADD COLUMN cancel_of TEXT DEFAULT ''").run(); } catch (e) {}
+      // 결재는 담당 1칸만: 예전에 담당 승인까지 된 건은 승인완료로 마무리한다
+      await db.prepare("UPDATE requests SET status='승인완료' WHERE status='담당승인'").run();
+      await db.prepare(`UPDATE requests SET status='취소완료' WHERE status='승인완료' AND kind<>'휴가취소'
+        AND id IN (SELECT cancel_of FROM requests WHERE kind='휴가취소' AND status='승인완료')`).run();
     })().catch(e => { schemaReady = null; throw e; });
   }
   return schemaReady;
@@ -282,7 +285,7 @@ async function handleApi(req, env, action) {
         if (orig.status !== '승인완료' || orig.kind === '휴가취소')
           return err('승인완료된 휴가만 취소 신청할 수 있습니다.');
         const dup = await db.prepare(
-          "SELECT id FROM requests WHERE cancel_of=? AND status IN ('대기','담당승인')").bind(orig.id).first();
+          "SELECT id FROM requests WHERE cancel_of=? AND status='대기'").bind(orig.id).first();
         if (dup) return err('이미 취소 신청이 결재 대기 중입니다.');
         const cid = crypto.randomUUID();
         await db.prepare(`INSERT INTO requests(id,emp_id,user,name,company,dept,pos,kind,etc,start,end,days,reason,evidence,status,created_at,attachment_key,attachment_name,cancel_of)
@@ -337,7 +340,7 @@ async function handleApi(req, env, action) {
       const reqs = await db.prepare('SELECT * FROM requests ORDER BY created_at DESC').all();
       const dev = await db.prepare('SELECT COUNT(*) c FROM devices').first();
       return json({ employees: emps.results.map(empPublic), requests: reqs.results.map(reqPublic),
-        settings: { approver1: set.approver1 || '담당', approver2: set.approver2 || '팀장', company: set.company || '' },
+        settings: { approver1: set.approver1 || '담당', company: set.company || '' },
         push: { configured: pushConfigured(env), devices: dev.c } });
     }
     case 'decide': {
@@ -349,8 +352,8 @@ async function handleApi(req, env, action) {
         return json({ ok: true });
       }
       let status = r.status;
-      if (p.action === 'approve1' && status === '대기') status = '담당승인';
-      else if (p.action === 'approve2' && status === '담당승인') status = '승인완료';
+      // 담당 승인 한 번으로 승인완료 (approve2는 예전 화면 호환용)
+      if ((p.action === 'approve1' || p.action === 'approve2') && (status === '대기' || status === '담당승인')) status = '승인완료';
       else if (p.action === 'reject') status = '반려';
       else return err('지금 상태에서는 할 수 없는 결재입니다.');
       await db.prepare('UPDATE requests SET status=?,reject_reason=?,decided_at=? WHERE id=?')
@@ -494,7 +497,6 @@ async function handleApi(req, env, action) {
     case 'adminSettings': {
       await auth(req, db, 'admin');
       if (p.approver1) await setSetting(db, 'approver1', p.approver1);
-      if (p.approver2) await setSetting(db, 'approver2', p.approver2);
       if (p.company !== undefined) await setSetting(db, 'company', p.company);
       return json({ ok: true });
     }

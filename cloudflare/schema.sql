@@ -23,4 +23,4 @@ CREATE TABLE IF NOT EXISTS sessions (
 INSERT OR IGNORE INTO settings(key,value) VALUES
   ('adminSalt','7fc3f4845cde8adcc588a04921a5a51c'),
   ('adminPwHash','86acf6bd9833cac9467994c1453a90538fc809f77cd7abe2c8759da1dcdba7ee'),
-  ('approver1','담당'), ('approver2','팀장'), ('company','');
+  ('approver1','담당'), ('company','');
