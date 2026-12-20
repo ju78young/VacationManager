@@ -142,6 +142,13 @@ input,select,textarea{min-width:0}
   <p class="muted">제출하면 클라우드에 신청서가 저장되고 담당자 폰으로 푸쉬알림이 갑니다. 관리자 컴퓨터가 꺼져 있어도 됩니다.</p>
   <button class="primary" onclick="submitReq()">연차계 제출하기</button> <span id="submitMsg" style="font-weight:700"></span>
  </div>
+ <div class="card emp-cancel" id="cancelCard" style="border:2px solid #fca5a5"><h2>휴가 취소 신청</h2>
+  <p class="muted">신청한 휴가를 취소하려면 여기서 취소할 휴가를 고르고 사유를 적어 제출하세요. 담당자가 승인하면 사용일수가 복원됩니다.</p>
+  <label>취소할 휴가</label><select id="cancelPick"></select>
+  <label>취소 사유</label><textarea id="cancelReason" rows="2" placeholder="예: 일정이 바뀌었습니다"></textarea>
+  <p><button class="primary" style="background:#dc2626" onclick="submitCancel()">휴가 취소 신청하기</button>
+  <span id="cancelMsg" style="font-weight:700"></span></p>
+ </div>
  <div class="card emp-list"><h2>내 신청 내역</h2><div id="myList"></div></div>
  <div class="card emp-pw"><h2>비밀번호 바꾸기</h2>
   <p id="pwNotice" style="display:none;background:#fef3c7;border-radius:10px;padding:12px;font-weight:700">초기 비밀번호(1234)를 쓰고 있습니다. 본인만 아는 비밀번호로 바꿔 주세요.</p>
@@ -294,6 +301,8 @@ function loadMe(){
     $('empBal').innerHTML='<span>총 연차 <b>'+b.total+'</b>일</span><span>사용 <b>'+b.used+'</b>일</span><span>남은 연차 <b>'+b.remain+'</b>일</span>';
     $('pwNotice').style.display=e.mustChange?'':'none';
     $('myList').innerHTML=r.requests.length?reqTable(r.requests,false,true):'<p class="muted">신청 내역이 없습니다.</p>';
+    var canc=r.requests.filter(function(x){return (x.status==='승인완료'||x.status==='대기')&&x.kind!=='휴가취소'});
+    $('cancelPick').innerHTML=canc.length?canc.map(function(x){return '<option value="'+x.id+'">'+esc(x.start)+' ~ '+esc(x.end)+' · '+esc(x.kind)+' '+x.days+'일 ('+esc(x.status)+')</option>'}).join(''):'<option value="">취소할 휴가가 없습니다</option>';
   }).catch(function(e){toast(e.message)});
 }
 function syncEnd(){ if($('fStart').value) $('fEnd').value=$('fStart').value; }
@@ -324,12 +333,19 @@ function submitReq(){
   } else send();
 }
 function cancelReq(id){
-  var reason=prompt('휴가 취소 사유를 입력해 주세요. 승인되면 사용일수가 복원됩니다.');
-  if(reason===null)return;
-  api('submit',{token:token,cancelOf:id,reason:reason}).then(function(r){
-    toast('취소 신청을 제출했습니다. 담당자 알림 '+(r.pushSent?r.pushSent+'대 발송':'설정 전이라 미발송'));
-    loadMe();
-  }).catch(function(e){toast(e.message)});
+  $('cancelPick').value=id;
+  $('cancelCard').scrollIntoView({behavior:'smooth'});
+  $('cancelReason').focus();
+  toast('취소 사유를 적고 [휴가 취소 신청하기]를 눌러 주세요.');
+}
+function submitCancel(){
+  var id=$('cancelPick').value;
+  if(!id){$('cancelMsg').textContent='취소할 휴가가 없습니다.';return}
+  $('cancelMsg').textContent='제출 중…';
+  api('submit',{token:token,cancelOf:id,reason:$('cancelReason').value}).then(function(r){
+    $('cancelMsg').textContent='취소 신청을 제출했습니다. 담당자 알림 '+(r.pushSent?r.pushSent+'대 발송':'설정 전이라 미발송');
+    $('cancelReason').value=''; loadMe();
+  }).catch(function(e){$('cancelMsg').textContent=e.message});
 }
 function changePw(){
   api('changePassword',{token:token,currentPw:$('pwCur').value,newPw:$('pwNew').value})
@@ -480,7 +496,7 @@ function reqTable(reqs,admin,mine){
     '<td><span class="st st-'+esc(r.status)+'">'+esc(r.status)+'</span></td>'+
     '<td>'+(r.pdfUrl?'<a href="'+esc(r.pdfUrl)+'" target="_blank">PDF</a>':'')+
     (r.attachmentUrl?' <a href="'+esc(r.attachmentUrl)+'" target="_blank">증빙</a>':'')+'</td>'+
-    (admin?'<td>'+btns+'</td>':(mine?'<td>'+((r.status==='승인완료'&&r.kind!=='휴가취소')
+    (admin?'<td>'+btns+'</td>':(mine?'<td>'+(((r.status==='승인완료'||r.status==='대기')&&r.kind!=='휴가취소')
       ?'<button class="small danger" onclick="cancelReq(\''+r.id+'\')">취소 신청</button>':'')+'</td>':''))+'</tr>';
   }).join('')+'</table></div>';
 }

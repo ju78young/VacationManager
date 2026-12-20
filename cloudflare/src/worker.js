@@ -311,8 +311,8 @@ async function handleApi(req, env, action) {
       if (p.cancelOf) {
         const orig = await db.prepare('SELECT * FROM requests WHERE id=?').bind(p.cancelOf).first();
         if (!orig || orig.user !== emp.user) return err('취소할 신청서를 찾을 수 없습니다.', 404);
-        if (orig.status !== '승인완료' || orig.kind === '휴가취소')
-          return err('승인완료된 휴가만 취소 신청할 수 있습니다.');
+        if (!['승인완료','대기'].includes(orig.status) || orig.kind === '휴가취소')
+          return err('대기·승인완료된 휴가만 취소 신청할 수 있습니다.');
         const dup = await db.prepare(
           "SELECT id FROM requests WHERE cancel_of=? AND status='대기'").bind(orig.id).first();
         if (dup) return err('이미 취소 신청이 결재 대기 중입니다.');
