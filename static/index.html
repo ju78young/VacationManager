@@ -1,0 +1,377 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VacationManager 연차관리</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;background:#f0f9ff;color:#0c4a6e;font-size:16px}
+header{background:#0369a1;color:#fff;padding:14px 20px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header h1{font-size:24px;margin:0}header .ver{opacity:.85;font-size:13px}
+header .sp{flex:1}.badge{background:#ea580c;color:#fff;border-radius:999px;padding:4px 12px;font-weight:700}
+main{max-width:1180px;margin:0 auto;padding:18px}
+.card{background:#fff;border:1px solid #bae6fd;border-radius:16px;padding:20px;margin-bottom:16px;box-shadow:0 2px 10px rgba(3,105,161,.08)}
+.tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+button{font:inherit;cursor:pointer;border:1px solid #7dd3fc;background:#fff;color:#0369a1;border-radius:12px;padding:12px 18px;min-height:48px;font-weight:700}
+button:hover{background:#e0f2fe}button.on{background:#0369a1;color:#fff}
+button.primary{background:#ea580c;border-color:#ea580c;color:#fff;font-size:18px}
+button.good{background:#15803d;border-color:#15803d;color:#fff}button.danger{background:#dc2626;border-color:#dc2626;color:#fff}
+button.small{padding:7px 12px;min-height:40px;font-size:14px}
+label{display:block;font-weight:700;margin:14px 0 6px}
+input,select,textarea{width:100%;font:inherit;padding:12px;border:1px solid #7dd3fc;border-radius:10px;background:#fff;color:#0c4a6e}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #e0f2fe;padding:10px 8px;text-align:left;vertical-align:top}
+th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;font-size:13px;white-space:nowrap}
+.st-대기{background:#fef3c7;color:#92400e}.st-담당승인{background:#dbeafe;color:#1e40af}
+.st-승인완료{background:#dcfce7;color:#166534}.st-반려{background:#fee2e2;color:#991b1b}
+#toast{position:fixed;right:18px;bottom:18px;background:#0c4a6e;color:#fff;padding:16px 20px;border-radius:14px;display:none;z-index:99;max-width:90vw;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.big{font-size:34px;font-weight:800}.bal{display:flex;gap:8px;flex-wrap:wrap}.bal span{background:#e0f2fe;border-radius:10px;padding:8px 14px;font-weight:700}.bal b{font-size:19px}.muted{color:#475569}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cal .dow{text-align:center;font-weight:800;padding:6px}.cal .day{border:1px solid #bae6fd;border-radius:10px;min-height:86px;padding:6px;background:#fff;cursor:pointer}
+.cal .day.today{outline:3px solid #ea580c}.cal .day .n{font-weight:800}
+.cal .who{font-size:12px;background:#dcfce7;border-radius:6px;padding:2px 5px;margin-top:3px;display:block}
+.cal .who.pend{background:#fef3c7}
+dialog{border:none;border-radius:16px;padding:24px;max-width:560px;width:92vw}
+@media print{body>*{display:none!important}#printArea{display:block!important}}
+#printArea{display:none}
+</style></head><body>
+<header><h1>연차관리</h1><span class="ver" id="ver"></span><span class="sp"></span>
+<span class="badge" id="pendingBadge" style="display:none"></span>
+<button class="small" onclick="checkUpdate()">업데이트 확인</button></header>
+<main>
+<div class="tabs">
+<button id="tabEmp" class="on" onclick="show('emp')">직원 신청</button>
+<button id="tabAdmin" onclick="show('admin')">관리자</button>
+</div>
+
+<section id="emp">
+ <div class="card" id="empLoginCard">
+  <h2>직원 로그인</h2>
+  <p class="muted">관리자가 등록한 아이디와 비밀번호로 로그인해 주세요.</p>
+  <div class="grid"><div><label>아이디</label><input id="eUser" autocomplete="username"></div>
+  <div><label>비밀번호</label><input id="ePw" type="password" autocomplete="current-password"></div></div>
+  <p><button class="primary" onclick="empLogin()">로그인</button></p>
+ </div>
+ <div id="empMain" style="display:none">
+  <div class="card"><div class="row"><div><div class="big" id="empName"></div><div class="muted" id="empInfo"></div></div>
+  <span style="flex:1"></span><div class="bal"><span>총 연차 <b id="empTotal"></b>일</span><span>사용 <b id="empUsed"></b>일</span><span>남은 연차 <b id="empRemain"></b>일</span></div>
+  <button onclick="empLogout()">로그아웃</button></div></div>
+  <div class="card"><h2>연차계 제출</h2><p class="muted" id="empBalLine" style="font-weight:700"></p>
+   <div class="grid">
+    <div><label>구분</label><select id="fKind" onchange="kindChange()"><option>연차</option><option>반차</option><option>기타</option></select></div>
+    <div id="etcWrap" style="display:none"><label>기타 내용</label><input id="fEtc" placeholder="예: 경조사, 병가"></div>
+    <div><label>시작일</label><input id="fStart" type="date"></div>
+    <div><label>종료일</label><input id="fEnd" type="date"></div>
+    <div id="daysWrap" style="display:none"><label>사용 일수 (기타)</label><input id="fDays" type="number" step="0.5" min="0"></div>
+   </div>
+   <label>사유</label><textarea id="fReason" rows="4" placeholder="사유를 입력해 주세요"></textarea>
+   <label>증빙서류</label><input id="fEvidence" placeholder="예: 진단서 첨부 (없으면 비워 두세요)">
+   <label>증빙 파일 첨부</label><input id="fFile" type="file">
+   <p class="muted">제출하면 관리자 컴퓨터에 신청서 PDF가 자동 저장되고, 결재 담당자 컴퓨터·폰으로 바로 알림이 갑니다.</p>
+   <button class="primary" onclick="submitReq()">연차계 제출하기</button>
+   <span id="submitMsg" style="font-weight:700"></span>
+  </div>
+  <div class="card"><h2>내 신청 내역</h2><div id="myList"></div></div>
+  <div class="card"><h2>비밀번호 바꾸기</h2>
+   <p id="pwNotice" style="display:none;background:#fef3c7;color:#92400e;border-radius:10px;padding:12px;font-weight:700">
+   지금은 초기 비밀번호(아이디와 같음)를 쓰고 있습니다. 아래에서 본인만 아는 비밀번호로 바꿔 주세요.</p>
+   <div class="grid">
+    <div><label>지금 비밀번호</label><input id="pwCur" type="password" autocomplete="current-password"></div>
+    <div><label>새 비밀번호 (4자 이상, 아이디와 다르게)</label><input id="pwNew" type="password" autocomplete="new-password"></div>
+    <div><label>새 비밀번호 확인</label><input id="pwNew2" type="password" autocomplete="new-password"></div>
+   </div>
+   <p><button class="primary" onclick="changeMyPassword()">비밀번호 바꾸기</button>
+   <span id="pwMsg" style="font-weight:700"></span></p></div>
+ </div>
+</section>
+
+<section id="admin" style="display:none">
+ <div class="card" id="adminLoginCard"><h2>관리자 로그인</h2>
+  <p class="muted">처음 비밀번호는 <b>1234</b>입니다. 로그인 후 설정에서 꼭 바꿔 주세요.</p>
+  <label>관리자 비밀번호</label><input id="aPw" type="password">
+  <p><button class="primary" onclick="adminLogin()">로그인</button></p></div>
+ <div id="adminMain" style="display:none">
+  <div class="tabs">
+   <button class="small" onclick="goCard('cardCal')">휴가 달력</button>
+   <button class="small" onclick="goCard('cardReqs')">신청 목록</button>
+   <button class="small" onclick="goCard('cardLookup')">휴가 조회</button>
+   <button class="small" onclick="goCard('cardEmps')">직원 관리</button>
+   <button class="small" onclick="goCard('cardSettings')">설정</button>
+  </div>
+  <div class="card"><div class="row">
+    <div>오늘 휴가자<div class="big"><span id="todayCount">0</span>명</div><div class="muted" id="todayNames"></div></div>
+    <span style="flex:1"></span>
+    <div>결재 대기<div class="big"><span id="waitCount">0</span>건</div></div>
+    <div><button onclick="registerNotifyDevice()">이 기기를 담당자 알림 기기로 등록</button>
+    <button onclick="enableNotify()">푸쉬알림 켜기</button> <button onclick="testNotify()">알림 시험</button></div>
+  </div><p class="muted" id="addrInfo"></p>
+  <p id="notifyStatus" style="font-weight:700"></p></div>
+
+  <div class="card" id="cardCal"><div class="row"><h2 style="margin:0">휴가 달력</h2><span style="flex:1"></span>
+   <button class="small" onclick="moveMonth(-1)">◀ 이전 달</button><b id="calTitle"></b>
+   <button class="small" onclick="moveMonth(1)">다음 달 ▶</button></div>
+   <p class="muted">초록 = 승인완료, 노랑 = 결재 대기 중. 날짜를 누르면 그날 명단이 아래에 나옵니다.</p>
+   <div class="cal" id="cal"></div><div id="dayDetail" style="margin-top:12px"></div></div>
+
+  <div class="card" id="cardReqs"><h2>신청 목록</h2>
+   <div class="row"><select id="fltStatus" style="width:auto" onchange="renderReqs()">
+     <option value="">전체 상태</option><option>대기</option><option>담당승인</option><option>승인완료</option><option>반려</option></select>
+    <input id="fltQ" placeholder="이름·회사 검색" style="width:220px" oninput="renderReqs()">
+    <button class="small" onclick="downloadCsv()">엑셀(CSV) 내려받기</button></div>
+   <div id="reqList" style="overflow-x:auto"></div></div>
+
+  <div class="card" id="cardLookup"><h2>휴가 조회</h2>
+   <p class="muted">개인별로 휴가 쓴 횟수, 사용일자, 사용일수, 남은 일수를 조회합니다. (승인완료 기준)</p>
+   <div class="row"><select id="lkYear" style="width:auto" onchange="renderLeaveLookup()"></select>
+    <select id="lkEmp" style="width:auto" onchange="renderLeaveLookup()"></select></div>
+   <div id="lkSummary" style="overflow-x:auto;margin-top:10px"></div>
+   <div id="lkDetail" style="overflow-x:auto;margin-top:10px"></div></div>
+
+  <div class="card" id="cardEmps"><h2>직원 관리</h2>
+   <p class="muted">직원마다 아이디·비밀번호·회사명과 <b>올해 총 연차일수를 미리 입력</b>합니다. 사용·남은 일수는 승인완료 기준으로 자동 계산되고, 직원 화면과 신청서 PDF에도 표시됩니다.</p>
+   <div style="background:#e0f2fe;border-radius:12px;padding:16px;margin-bottom:16px">
+    <b style="font-size:18px">엑셀 직원 명부 가져오기</b>
+    <p class="muted" style="margin:8px 0">연차 명부 엑셀(.xlsx)을 고르면 <b>이 관리자 컴퓨터에만</b> 직원 명부가 등록됩니다 (공개 저장소·인터넷에 올라가지 않습니다).
+    사업장→회사명, 건물명/부서→부서, 직책/업무→직책, 총 발생연차→총 연차로 자동 입력되고,
+    아이디는 <b>한글 이름 그대로</b>(동명이인은 이름1, 이름2), 초기 비밀번호는 전부 <b>1234</b>입니다. 직원은 로그인 후 직접 비밀번호를 바꿀 수 있습니다.
+    같은 명부를 다시 가져오면 정보만 갱신되고 직원이 바꾼 비밀번호는 그대로 유지됩니다.</p>
+    <div class="row"><input id="impFile" type="file" accept=".xlsx" style="width:auto;flex:1">
+    <button class="primary" onclick="importEmployees()">명부 가져오기</button></div>
+    <p id="impMsg" style="font-weight:700;margin:8px 0 0"></p>
+   </div>
+   <input type="hidden" id="empId">
+   <div class="grid">
+    <div><label>성명</label><input id="mName"></div>
+    <div><label>아이디 (비우면 성명 그대로, 동명이인 이름1·이름2)</label><input id="mUser"></div>
+    <div><label>비밀번호 (새 직원은 비우면 1234, 수정 시 비우면 그대로)</label><input id="mPw"></div>
+    <div><label>회사명</label><input id="mCompany" placeholder="예: 회사1"></div>
+    <div><label>부서(소속)</label><input id="mDept"></div>
+    <div><label>직책(직위)</label><input id="mPos"></div>
+    <div><label>올해 총 연차일수 (사전 입력)</label><input id="mTotal" type="number" step="0.5" value="15"></div>
+    <div><label>이미 사용한 연차 (명부 기준, 보통 0)</label><input id="mUsed" type="number" step="0.5" value="0"></div>
+   </div>
+   <p><button class="primary" onclick="saveEmployee()">직원 저장</button> <button onclick="clearEmployee()">새 직원 입력</button></p>
+   <div class="row"><b id="empCount"></b>
+    <input id="empQ" placeholder="이름·아이디·회사·부서 검색" style="width:260px" oninput="renderEmps()"></div>
+   <div id="empList" style="overflow:auto;max-height:560px;margin-top:10px"></div></div>
+
+  <div class="card" id="cardSettings"><h2>설정</h2>
+   <div class="grid">
+    <div><label>기본 회사명</label><input id="sCompany"></div>
+    <div><label>결재 1칸 이름</label><input id="sAp1"></div>
+    <div><label>결재 2칸 이름</label><input id="sAp2"></div>
+    <div><label>관리자 비밀번호 바꾸기</label><input id="sPw" type="password" placeholder="바꿀 때만 입력"></div>
+    <div><label>알림 받을 결재 담당자</label><select id="sNotifyEmp"></select></div>
+   </div>
+   <p class="muted">담당자 지정 방법: 위에서 담당자를 고르고 [설정 저장] → 담당자가 자기 컴퓨터나 폰에서 관리자 로그인 후
+   맨 위 [이 기기를 담당자 알림 기기로 등록]을 누르고 화면(폰은 앱)을 열어 두면, 직원이 제출하는 즉시 그 기기로만 알림이 갑니다.
+   담당자 기기가 꺼져 있으면 열려 있는 관리자 화면과 서버 컴퓨터로 대신 알립니다.</p>
+   <p><button onclick="saveSettings()">설정 저장</button>
+   <button class="danger" onclick="exitApp()">프로그램 종료</button></p>
+   <p class="muted">제작: Jang Juyoung · 신청서 PDF는 이 컴퓨터의 VacationManager 폴더 안 pdf 폴더에 저장됩니다.</p></div>
+ </div>
+</section>
+</main>
+<div id="toast"></div><div id="printArea"></div>
+<script>
+let empTok=localStorage.getItem('empTok')||'', adminTok=sessionStorage.getItem('adminTok')||'';
+let REQS=[], EMPS=[], INFO={}, calDate=new Date(); calDate.setDate(1);
+let vmDevice=localStorage.getItem('vmDevice')||'';
+if(!vmDevice){vmDevice='dev-'+Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem('vmDevice',vmDevice)}
+const $=id=>document.getElementById(id);
+async function api(path,opt={},admin=false,emp=false){
+  opt.headers={...(opt.headers||{}),'Content-Type':'application/json'};
+  if(admin)opt.headers['X-Admin-Token']=adminTok;
+  if(emp)opt.headers['X-Employee-Token']=empTok;
+  const r=await fetch(path,opt); const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'오류가 났습니다'); return d;
+}
+function toast(msg){const t=$('toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',6000)}
+function beep(){try{const c=new(window.AudioContext||window.webkitAudioContext)();const o=c.createOscillator(),g=c.createGain();
+ o.frequency.value=880;o.connect(g);g.connect(c.destination);g.gain.value=.25;o.start();o.stop(c.currentTime+.5)}catch(e){}}
+function show(w){$('emp').style.display=w=='emp'?'':'none';$('admin').style.display=w=='admin'?'':'none';
+ $('tabEmp').classList.toggle('on',w=='emp');$('tabAdmin').classList.toggle('on',w=='admin')}
+async function loadInfo(){INFO=await api('/api/info');$('ver').textContent='v'+INFO.version;
+ const b=$('pendingBadge');b.style.display=INFO.pending?'':'none';b.textContent='결재 대기 '+INFO.pending+'건';
+ $('sCompany').value=INFO.company;$('sAp1').value=INFO.approver1;$('sAp2').value=INFO.approver2;
+ $('addrInfo').innerHTML='직원 접속 주소 (같은 사내망에서): <b>'+(INFO.addresses.join(' , ')||'주소 확인 불가')+'</b> · 폰 APK에서는 이 주소를 한 번 설정하면 됩니다.'}
+function kindChange(){const k=$('fKind').value;$('etcWrap').style.display=k=='기타'?'':'none';
+ $('daysWrap').style.display=k=='기타'?'':'none';if(k=='반차')$('fEnd').value=$('fStart').value}
+async function empLogin(){try{const d=await api('/api/employee/login',{method:'POST',body:JSON.stringify({username:$('eUser').value,password:$('ePw').value})});
+ empTok=d.token;localStorage.setItem('empTok',empTok);await loadMy()}catch(e){alert(e.message)}}
+function empLogout(){empTok='';localStorage.removeItem('empTok');location.reload()}
+async function loadMy(){if(!empTok)return;try{const d=await api('/api/employee/my',{method:'POST',body:'{}'},false,true);
+ $('empLoginCard').style.display='none';$('empMain').style.display='';
+ $('empName').textContent=d.employee.name+'님';
+ $('empInfo').textContent=[d.employee.company,d.employee.dept,d.employee.position].filter(Boolean).join(' · ');
+ $('empTotal').textContent=d.total;$('empUsed').textContent=d.used;$('empRemain').textContent=d.remain;
+ $('pwNotice').style.display=d.employee.must_change_password?'':'none';
+ $('empBalLine').textContent='내 연차 현황: 총 '+d.total+'일 · 사용 '+d.used+'일 · 남은 '+d.remain+'일 (승인완료 기준, 신청서 PDF에도 표시됩니다)';
+ $('myList').innerHTML=d.requests.length?'<table><tr><th>접수번호</th><th>구분</th><th>기간</th><th>일수</th><th>상태</th></tr>'+
+  d.requests.map(r=>`<tr><td>${r.no}</td><td>${r.kind}${r.kind_etc?'('+r.kind_etc+')':''}</td><td>${r.start} ~ ${r.end}</td><td>${r.days}</td><td><span class="st st-${r.status}">${r.status}</span>${r.reject_reason?' '+r.reject_reason:''}</td></tr>`).join('')+'</table>':'아직 신청 내역이 없습니다.';
+ }catch(e){empTok='';localStorage.removeItem('empTok')}}
+async function submitReq(){
+ const f=$('fFile').files[0];let att=null;
+ if(f){att=await new Promise(res=>{const rd=new FileReader();rd.onload=()=>res(rd.result);rd.readAsDataURL(f)})}
+ try{const d=await api('/api/submit',{method:'POST',body:JSON.stringify({kind:$('fKind').value,kind_etc:$('fEtc').value,
+  start:$('fStart').value,end:$('fEnd').value,days:$('fDays').value||null,reason:$('fReason').value,
+  evidence:$('fEvidence').value,attachment_name:f?f.name:'',attachment_data:att})},false,true);
+  $('submitMsg').textContent=' 제출됐습니다. 접수번호 '+d.no+' ('+d.days+'일)';toast('연차계가 제출됐습니다. 접수번호 '+d.no);loadMy();loadInfo();
+ }catch(e){alert(e.message)}}
+async function changeMyPassword(){
+ if($('pwNew').value!=$('pwNew2').value){alert('새 비밀번호 확인이 서로 다릅니다.');return}
+ try{await api('/api/employee/change-password',{method:'POST',body:JSON.stringify({
+  current_password:$('pwCur').value,new_password:$('pwNew').value})},false,true);
+  $('pwCur').value=$('pwNew').value=$('pwNew2').value='';
+  $('pwMsg').textContent=' 비밀번호가 바뀌었습니다. 다음 로그인부터 새 비밀번호를 쓰세요.';
+  $('pwNotice').style.display='none';toast('비밀번호가 바뀌었습니다');
+ }catch(e){alert(e.message)}}
+async function importEmployees(){
+ const f=$('impFile').files[0];
+ if(!f){alert('먼저 명부 엑셀(.xlsx) 파일을 골라 주세요.');return}
+ if(!confirm('이 명부를 관리자 컴퓨터 직원 관리에 등록할까요?\n새 직원 아이디는 한글 이름(동명이인은 이름1, 이름2), 초기 비밀번호는 1234입니다.'))return;
+ const data=await new Promise(res=>{const rd=new FileReader();rd.onload=()=>res(rd.result);rd.readAsDataURL(f)});
+ $('impMsg').textContent='가져오는 중…';
+ try{const d=await api('/api/admin/import-employees',{method:'POST',
+   body:JSON.stringify({filename:f.name,data})},true);
+  $('impMsg').textContent=`완료: 명부 ${d.total}명 중 신규 ${d.created}명 등록, 기존 ${d.updated}명 정보 갱신`+
+   (d.first_username?` · 아이디 ${d.first_username} ~ ${d.last_username} (초기 비밀번호 1234)`:'');
+  toast('직원 명부를 가져왔습니다');loadAdmin();
+ }catch(e){$('impMsg').textContent='';alert(e.message)}}
+async function adminLogin(){try{const d=await api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('aPw').value})});
+ adminTok=d.token;sessionStorage.setItem('adminTok',adminTok);await loadAdmin();connectEvents()}catch(e){alert(e.message)}}
+async function loadAdmin(){if(!adminTok)return;
+ $('adminLoginCard').style.display='none';$('adminMain').style.display='';
+ REQS=(await api('/api/requests',{},true)).requests;
+ EMPS=(await api('/api/employees',{},true)).employees;
+ renderReqs();renderEmps();renderCal();renderLeaveLookup();loadInfo();loadNotifyStatus()}
+function inRange(r,ds){return r.start<=ds&&ds<=r.end}
+function todayStr(){const d=new Date();return d.toISOString().slice(0,10)}
+function renderCal(){
+ const y=calDate.getFullYear(),m=calDate.getMonth();$('calTitle').textContent=y+'년 '+(m+1)+'월';
+ const first=new Date(y,m,1),startDow=first.getDay(),last=new Date(y,m+1,0).getDate();
+ let h=['일','월','화','수','목','금','토'].map(d=>`<div class="dow">${d}</div>`).join('');
+ for(let i=0;i<startDow;i++)h+='<div></div>';
+ for(let d=1;d<=last;d++){const ds=`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  const ok=REQS.filter(r=>r.status=='승인완료'&&inRange(r,ds));
+  const pend=REQS.filter(r=>['대기','담당승인'].includes(r.status)&&inRange(r,ds));
+  h+=`<div class="day ${ds==todayStr()?'today':''}" onclick="dayDetail('${ds}')"><span class="n">${d}</span>`+
+   (ok.length?` <b>${ok.length}명</b>`:'')+
+   ok.map(r=>`<span class="who">${r.name} ${r.kind}</span>`).join('')+
+   pend.map(r=>`<span class="who pend">${r.name} ${r.kind} (대기)</span>`).join('')+'</div>'}
+ $('cal').innerHTML=h;
+ const t=todayStr(),todayOk=REQS.filter(r=>r.status=='승인완료'&&inRange(r,t));
+ $('todayCount').textContent=todayOk.length;
+ $('todayNames').textContent=todayOk.map(r=>r.name+'('+r.kind+')').join(', ')||'오늘 승인된 휴가자가 없습니다';
+ $('waitCount').textContent=REQS.filter(r=>['대기','담당승인'].includes(r.status)).length;
+}
+function dayDetail(ds){const list=REQS.filter(r=>r.status!='반려'&&inRange(r,ds));
+ $('dayDetail').innerHTML='<b>'+ds+' 휴가자 '+list.filter(r=>r.status=='승인완료').length+'명</b>'+
+ (list.length?'<table><tr><th>성명</th><th>회사</th><th>구분</th><th>기간</th><th>상태</th></tr>'+
+ list.map(r=>`<tr><td>${r.name}</td><td>${r.company||''}</td><td>${r.kind}</td><td>${r.start} ~ ${r.end}</td><td><span class="st st-${r.status}">${r.status}</span></td></tr>`).join('')+'</table>':'<p class="muted">이 날 휴가자가 없습니다.</p>')}
+function moveMonth(n){calDate.setMonth(calDate.getMonth()+n);renderCal()}
+function renderReqs(){const st=$('fltStatus').value,q=$('fltQ').value.trim();
+ const list=REQS.filter(r=>(!st||r.status==st)&&(!q||r.name.includes(q)||(r.company||'').includes(q)));
+ $('reqList').innerHTML=list.length?'<table><tr><th>접수번호</th><th>성명</th><th>회사/소속</th><th>구분</th><th>기간</th><th>일수</th><th>사유</th><th>상태</th><th>처리</th></tr>'+
+ list.map(r=>`<tr><td>${r.no}<br><span class="muted">${r.created.slice(0,10)}</span></td><td><b>${r.name}</b><br>${r.position||''}</td>
+ <td>${r.company||''}<br>${r.dept}</td><td>${r.kind}${r.kind_etc?'('+r.kind_etc+')':''}</td><td>${r.start}<br>~ ${r.end}</td><td>${r.days}</td>
+ <td>${r.reason}${r.evidence?'<br><span class="muted">증빙: '+r.evidence+'</span>':''}
+ ${r.attachment_name?`<br><button class="small" onclick="openAtt('${r.id}')">첨부 열기</button>`:''}</td>
+ <td><span class="st st-${r.status}">${r.status}</span>${r.reject_reason?'<br>'+r.reject_reason:''}</td>
+ <td><div class="row">
+ ${r.status=='대기'?`<button class="small good" onclick="decide('${r.id}','approve1')">${INFO.approver1} 승인</button>`:''}
+ ${r.status=='담당승인'?`<button class="small good" onclick="decide('${r.id}','approve2')">${INFO.approver2} 승인</button>`:''}
+ ${['대기','담당승인'].includes(r.status)?`<button class="small danger" onclick="rejectReq('${r.id}')">반려</button>`:''}
+ <button class="small" onclick="openPdf('${r.id}')">PDF 열기/인쇄</button>
+ <button class="small" onclick="decide('${r.id}','delete')">삭제</button></div></td></tr>`).join('')+'</table>':'신청서가 없습니다.'}
+async function decide(id,act){if(act=='delete'&&!confirm('이 신청서를 삭제할까요?'))return;
+ try{await api('/api/admin/decide',{method:'POST',body:JSON.stringify({id,action:act})},true);loadAdmin()}catch(e){alert(e.message)}}
+async function rejectReq(id){const reason=prompt('반려 사유를 입력해 주세요');if(reason===null)return;
+ try{await api('/api/admin/decide',{method:'POST',body:JSON.stringify({id,action:'reject',reason})},true);loadAdmin()}catch(e){alert(e.message)}}
+async function openPdf(id){const r=await fetch('/api/pdf/'+id,{headers:{'X-Admin-Token':adminTok}});
+ const b=await r.blob();window.open(URL.createObjectURL(b),'_blank')}
+async function openAtt(id){const r=await fetch('/api/attachment/'+id,{headers:{'X-Admin-Token':adminTok}});
+ const b=await r.blob();window.open(URL.createObjectURL(b),'_blank')}
+async function downloadCsv(){const r=await fetch('/api/export.csv',{headers:{'X-Admin-Token':adminTok}});
+ const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='vacation.csv';a.click()}
+function goCard(id){document.getElementById(id).scrollIntoView({behavior:'smooth'})}
+function renderLeaveLookup(){
+ const years=[...new Set([String(new Date().getFullYear()),...REQS.map(r=>r.start.slice(0,4))])].sort().reverse();
+ const ySel=$('lkYear'), y=ySel.value||years[0];
+ ySel.innerHTML=years.map(v=>`<option ${v==y?'selected':''}>${v}</option>`).join('');
+ const eSel=$('lkEmp'), sel=eSel.value||(EMPS[0]?EMPS[0].id:'');
+ eSel.innerHTML='<option value="">전체 직원</option>'+EMPS.map(e=>`<option value="${e.id}" ${e.id==sel?'selected':''}>${e.name}</option>`).join('');
+ const rows=EMPS.map(e=>{const mine=REQS.filter(r=>r.employee_id==e.id&&r.status=='승인완료'&&r.start.startsWith(y));
+   const used=mine.reduce((a,r)=>a+r.days,0)+((!e.leave_year||e.leave_year==y)?(e.initial_used||0):0);
+   return {e,count:mine.length,used,remain:Math.round((e.total-used)*10)/10}});
+ $('lkSummary').innerHTML=rows.length?'<table><tr><th>성명</th><th>회사명</th><th>총 연차</th><th>쓴 횟수</th><th>사용일수</th><th>남은 일수</th></tr>'+
+  rows.map(({e,count,used,remain})=>`<tr onclick="$('lkEmp').value='${e.id}';renderLeaveLookup()" style="cursor:pointer${e.id==sel?';background:#e0f2fe':''}">
+   <td><b>${e.name}</b><br><span class="muted">${e.dept||''} ${e.position||''}</span></td><td>${e.company||''}</td>
+   <td>${e.total}일</td><td>${count}회</td><td>${used}일</td><td><b>${remain}일</b></td></tr>`).join('')+'</table>'
+  :'등록된 직원이 없습니다.';
+ const emp=EMPS.find(e=>e.id==sel);
+ if(!emp){$('lkDetail').innerHTML='<p class="muted">위 표에서 직원을 누르면 사용일자가 나옵니다.</p>';return}
+ const list=REQS.filter(r=>r.employee_id==sel&&r.status!='반려'&&r.start.startsWith(y))
+   .sort((a,b)=>b.start.localeCompare(a.start));
+ const ok=list.filter(r=>r.status=='승인완료');
+ $('lkDetail').innerHTML='<b>'+emp.name+'님 '+y+'년 사용 내역</b> · 쓴 횟수 '+ok.length+'회 · 사용 '+
+  ok.reduce((a,r)=>a+r.days,0)+'일 · 남은 '+rows.find(r=>r.e.id==sel).remain+'일'+
+  (list.length?'<table><tr><th>사용일자</th><th>구분</th><th>사용일수</th><th>사유</th><th>상태</th></tr>'+
+   list.map(r=>`<tr><td>${r.start} ~ ${r.end}</td><td>${r.kind}${r.kind_etc?'('+r.kind_etc+')':''}</td>
+    <td>${r.days}일</td><td>${r.reason}</td><td><span class="st st-${r.status}">${r.status}</span></td></tr>`).join('')+'</table>'
+   :'<p class="muted">이 해에 쓴 휴가가 없습니다.</p>');
+}
+function renderEmps(){const q=($('empQ').value||'').trim();
+ const list=EMPS.filter(e=>!q||[e.name,e.username,e.company,e.dept,e.region,e.position].some(v=>(v||'').includes(q)));
+ $('empCount').textContent='직원 '+EMPS.length+'명'+(q?' · 검색 결과 '+list.length+'명':'');
+ $('empList').innerHTML=list.length?'<table><tr><th>성명</th><th>아이디</th><th>회사명</th><th>부서</th><th>직책</th><th>총 연차</th><th>사용</th><th>남은 연차</th><th>비밀번호</th><th></th></tr>'+
+ list.map(e=>`<tr><td><b>${e.name}</b></td><td>${e.username||''}</td><td>${e.company||''}</td>
+ <td>${e.dept||''}${e.region?'<br><span class="muted">'+e.region+'</span>':''}</td><td>${e.position||''}</td>
+ <td>${e.total}일</td><td>${e.used}일</td><td><b>${e.remain}일</b></td>
+ <td>${e.must_change_password?'<span class="st st-대기">초기 비밀번호</span>':'<span class="st st-승인완료">변경 완료</span>'}</td>
+ <td><button class="small" onclick="editEmp('${e.id}')">수정</button> <button class="small danger" onclick="delEmp('${e.id}')">삭제</button></td></tr>`).join('')+'</table>'
+ :(EMPS.length?'검색 결과가 없습니다.':'등록된 직원이 없습니다. 위에서 명부를 가져오거나 먼저 등록해 주세요.')}
+function editEmp(id){const e=EMPS.find(x=>x.id==id);if(!e)return;
+ $('empId').value=e.id;$('mName').value=e.name;$('mUser').value=e.username||'';$('mPw').value='';
+ $('mCompany').value=e.company||'';$('mDept').value=e.dept||'';$('mPos').value=e.position||'';$('mTotal').value=e.total;$('mUsed').value=e.initial_used||0;
+ window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})}
+function clearEmployee(){['empId','mName','mUser','mPw','mCompany','mDept','mPos'].forEach(i=>$(i).value='');$('mTotal').value=15;$('mUsed').value=0}
+async function saveEmployee(){try{await api('/api/admin/employee',{method:'POST',body:JSON.stringify({
+ id:$('empId').value||null,name:$('mName').value,username:$('mUser').value,password:$('mPw').value,
+ company:$('mCompany').value,dept:$('mDept').value,position:$('mPos').value,total:$('mTotal').value,initial_used:$('mUsed').value})},true);
+ clearEmployee();loadAdmin();toast('직원이 저장됐습니다')}catch(e){alert(e.message)}}
+async function delEmp(id){if(!confirm('이 직원을 삭제할까요? 신청 내역은 남습니다.'))return;
+ await api('/api/admin/employee',{method:'POST',body:JSON.stringify({action:'delete',id})},true);loadAdmin()}
+async function saveSettings(){try{await api('/api/admin/settings',{method:'POST',body:JSON.stringify({
+ company:$('sCompany').value,approver1:$('sAp1').value,approver2:$('sAp2').value,notify_employee_id:$('sNotifyEmp').value,new_password:$('sPw').value})},true);
+ $('sPw').value='';loadInfo();loadNotifyStatus();toast('설정이 저장됐습니다')}catch(e){alert(e.message)}}
+async function loadNotifyStatus(){if(!adminTok)return;try{const d=await api('/api/admin/notify-status',{},true);
+ $('sNotifyEmp').innerHTML='<option value="">미지정 (열린 관리자 화면 전체)</option>'+
+  EMPS.map(e=>`<option value="${e.id}">${e.name} (${e.dept||''} ${e.position||''})</option>`).join('');
+ $('sNotifyEmp').value=d.employee_id||'';
+ const mine=d.devices.some(x=>x.id==vmDevice);
+ $('notifyStatus').textContent='결재 담당자 알림: '+(d.employee_name?d.employee_name+'님 지정':'담당자 미지정')+
+  ' · 등록 기기 '+d.devices.length+'대'+(d.devices.length?' ('+d.devices.map(x=>x.label+(x.connected?' 접속 중':' 미접속')).join(', ')+')':'')+
+  (mine?' · 이 기기가 등록돼 있습니다':'');
+ }catch(e){}}
+async function registerNotifyDevice(){const label=/Android|iPhone|Mobile/.test(navigator.userAgent)?'담당자 폰':'담당자 컴퓨터';
+ try{await api('/api/admin/notify-device',{method:'POST',body:JSON.stringify({device:vmDevice,label})},true);
+  toast('이 기기가 담당자 알림 기기로 등록됐습니다. 화면을 열어 두면 제출 즉시 알림이 옵니다.');
+  enableNotify();loadNotifyStatus()}catch(e){alert(e.message)}}
+function enableNotify(){if(window.VacationNotify){VacationNotify.requestPermission();toast('폰 알림을 허용해 주세요. 앱을 열어 두면 제출 즉시 알림이 옵니다.');return}
+ if('Notification' in window)Notification.requestPermission().then(p=>toast(p=='granted'?'푸쉬알림이 켜졌습니다':'알림이 허용되지 않았습니다. 화면 알림과 소리는 그대로 옵니다.'));
+ else toast('이 브라우저는 알림을 지원하지 않습니다. 화면 알림과 소리는 그대로 옵니다.')}
+async function testNotify(){try{const d=await api('/api/admin/test-notify',{method:'POST',body:'{}'},true);
+ if(d.fallback)toast('담당자 기기가 접속 중이 아니어서 열린 관리자 화면으로 보냈습니다. 담당자 화면을 열어 두세요.')}catch(e){alert(e.message)}}
+function connectEvents(){const es=new EventSource('/api/events?token='+adminTok+'&device='+encodeURIComponent(vmDevice));
+ es.onmessage=ev=>{const d=JSON.parse(ev.data);if(d.type=='ping'||d.type=='connected')return;
+  const msg=d.type=='test'?'알림 시험입니다. 잘 오고 있습니다.':`새 연차 신청: ${d.name}님 ${d.kind} ${d.start||''}~${d.end||''} (${d.days}일) 접수번호 ${d.no||''}`;
+  toast(msg);beep();document.title='● 새 신청 - VacationManager';
+  if(window.VacationNotify)VacationNotify.show('연차 신청 접수',msg);
+  else if('Notification' in window&&Notification.permission=='granted')new Notification('연차 신청 접수',{body:msg});
+  if(navigator.vibrate)navigator.vibrate([200,100,200]);
+  loadAdmin();loadNotifyStatus()}}
+async function checkUpdate(){try{const d=await api('/api/update-check');
+ alert(d.update?`새 버전 ${d.latest}이(가) 있습니다.\n${d.url}`:'최신 버전입니다. (v'+d.current+')')}catch(e){alert(e.message)}}
+async function exitApp(){if(!confirm('프로그램을 종료할까요? 직원 제출과 알림이 멈춥니다.'))return;
+ await api('/api/exit',{method:'POST',body:'{}'},true);document.body.innerHTML='<main><div class="card"><h2>종료됐습니다</h2></div></main>'}
+const today=todayStr();$('fStart').value=today;$('fEnd').value=today;
+loadInfo();loadMy();if(adminTok){loadAdmin();connectEvents()}
+</script></body></html>

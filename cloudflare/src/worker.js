@@ -1,0 +1,404 @@
+// VacationManager Cloudflare Worker: D1(데이터) + R2(증빙 파일) + Firebase 푸쉬
+// 실명 명부는 코드에 없다. 관리자 화면 엑셀 가져오기로 D1에만 저장된다.
+const enc = new TextEncoder();
+const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+const randHex = (n = 16) => hex(crypto.getRandomValues(new Uint8Array(n)).buffer);
+
+async function hashPw(salt, pw) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: enc.encode(salt), iterations: 100000, hash: 'SHA-256' }, key, 256);
+  return hex(bits);
+}
+async function sha256(s) { return hex(await crypto.subtle.digest('SHA-256', enc.encode(s))); }
+const json = (obj, status = 200) => new Response(JSON.stringify(obj),
+  { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+const err = (msg, status = 400) => json({ error: msg }, status);
+
+async function settings(db) {
+  const { results } = await db.prepare('SELECT key,value FROM settings').all();
+  return Object.fromEntries(results.map(r => [r.key, r.value]));
+}
+async function setSetting(db, key, value) {
+  await db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=?')
+    .bind(key, value, value).run();
+}
+async function newSession(db, user, role) {
+  const token = randHex(32);
+  const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+  await db.prepare('INSERT INTO sessions(token_hash,user,role,expires) VALUES(?,?,?,?)')
+    .bind(await sha256(token), user, role, expires).run();
+  return token;
+}
+async function auth(req, db, role) {
+  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!token) throw new Error('로그인이 필요합니다.');
+  const s = await db.prepare('SELECT * FROM sessions WHERE token_hash=?').bind(await sha256(token)).first();
+  if (!s || new Date(s.expires) < new Date()) throw new Error('로그인이 만료됐습니다. 다시 로그인해 주세요.');
+  if (role && s.role !== role) throw new Error('권한이 없습니다.');
+  return s;
+}
+const empPublic = e => ({ id: e.id, user: e.user, name: e.name, company: e.company, dept: e.dept,
+  pos: e.pos, total: e.total, usedBase: e.used_base, mustChange: !!e.must_change });
+const reqPublic = r => ({ id: r.id, empId: r.emp_id, user: r.user, name: r.name, company: r.company,
+  dept: r.dept, pos: r.pos, kind: r.kind, etc: r.etc, start: r.start, end: r.end, days: r.days,
+  reason: r.reason, evidence: r.evidence, status: r.status, rejectReason: r.reject_reason,
+  createdAt: r.created_at, pdfUrl: '/api/pdf/' + r.id,
+  attachmentUrl: r.attachment_key ? '/api/attachment/' + r.id : '' });
+
+function calcDays(kind, start, end, manual) {
+  if (kind === '반차') return 0.5;
+  if (kind === '기타') return Number(manual) || 0;
+  let d = new Date(start + 'T00:00:00Z'), last = new Date(end + 'T00:00:00Z'), n = 0;
+  while (d <= last) { const w = d.getUTCDay(); if (w !== 0 && w !== 6) n++; d.setUTCDate(d.getUTCDate() + 1); }
+  return n;
+}
+async function balance(db, emp, year) {
+  const row = await db.prepare(
+    "SELECT COALESCE(SUM(days),0) used, COUNT(*) cnt FROM requests WHERE emp_id=? AND status='승인완료' AND substr(start,1,4)=?")
+    .bind(emp.id, String(year)).first();
+  const used = (emp.used_base || 0) + (row.used || 0);
+  return { total: emp.total, used, remain: emp.total - used, count: row.cnt };
+}
+
+// 직원 아이디 = 한글 이름. 동명이인은 이름1, 이름2… / 초기 비밀번호 1234
+const INITIAL_PW = '1234';
+const normName = v => String(v || '').replace(/\s+/g, '').trim();
+const isNameId = (user, name) => {
+  const u = normName(user), n = normName(name);
+  return u === n || (u.startsWith(n) && /^\d+$/.test(u.slice(n.length)));
+};
+function makeNameId(name, taken, forceSuffix) {
+  const base = normName(name) || '직원';
+  if (!forceSuffix && base !== 'admin' && !taken.has(base)) return base;
+  let i = 1;
+  while (taken.has(base + i)) i++;
+  return base + i;
+}
+
+// ---------- Firebase 푸쉬 (FCM HTTP v1) ----------
+const b64url = (input) => {
+  const bytes = typeof input === 'string' ? enc.encode(input) : new Uint8Array(input);
+  let s = ''; bytes.forEach(b => s += String.fromCharCode(b));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+async function fcmToken(env) {
+  if (!env.FCM_PROJECT_ID || !env.FCM_CLIENT_EMAIL || !env.FCM_PRIVATE_KEY) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' +
+    b64url(JSON.stringify({ iss: env.FCM_CLIENT_EMAIL,
+      scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const pem = env.FCM_PRIVATE_KEY.replace(/\\n/g, '\n')
+    .replace(/-----BEGIN PRIVATE KEY-----/, '').replace(/-----END PRIVATE KEY-----/, '').replace(/\s/g, '');
+  const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der.buffer,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(unsigned));
+  const jwt = unsigned + '.' + b64url(sig);
+  const resp = await fetch('https://oauth2.googleapis.com/token', { method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=' + jwt });
+  const data = await resp.json();
+  return data.access_token || null;
+}
+async function sendPush(env, db, title, body) {
+  const { results: devices } = await db.prepare('SELECT token FROM devices').all();
+  if (!devices.length) return 0;
+  const access = await fcmToken(env).catch(() => null);
+  if (!access) return 0;
+  let sent = 0;
+  for (const d of devices) {
+    const resp = await fetch(`https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID}/messages:send`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + access, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: { token: d.token,
+        notification: { title, body },
+        android: { priority: 'high', notification: { channel_id: 'vacation' } },
+        webpush: { notification: { title, body } } } }) });
+    if (resp.ok) sent++;
+    else if (resp.status === 404) await db.prepare('DELETE FROM devices WHERE token=?').bind(d.token).run();
+  }
+  return sent;
+}
+const pushConfigured = env => !!(env.FCM_PROJECT_ID && env.FCM_CLIENT_EMAIL && env.FCM_PRIVATE_KEY);
+
+// ---------- 신청서 양식 (인쇄/PDF 저장용) ----------
+const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function formHtml(r, set, bal) {
+  const d = new Date(r.created_at || Date.now());
+  const cell = (label, value) =>
+    `<tr><th>${label}</th><td>${escHtml(value)}</td></tr>`;
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>연차계</title>
+<style>body{font-family:"Malgun Gothic",sans-serif;color:#111;margin:24px}
+.wrap{max-width:760px;margin:0 auto}h1{text-align:center;letter-spacing:18px;font-size:32px;margin:8px 0 20px}
+table{width:100%;border-collapse:collapse}th,td{border:1.5px solid #333;padding:11px;font-size:16px}
+th{background:#e7eff5;width:150px}td{text-align:center}
+.sign{margin-top:18px}.sign td{height:64px}.sign th{text-align:center}
+.center{text-align:center;margin-top:18px;font-size:17px}.company{font-size:20px;font-weight:800}
+@media print{button{display:none}}</style></head><body><div class="wrap">
+<button onclick="window.print()" style="padding:12px 20px;font-size:16px">인쇄 / PDF로 저장</button>
+<h1>연 차 계</h1><table>
+${cell('회사명', r.company || set.company || '')}
+${cell('소속(부서)', r.dept)}${cell('직위', r.pos)}${cell('성명', r.name)}
+${cell('구분', r.kind + (r.etc ? ' (' + r.etc + ')' : ''))}
+${cell('기간', r.start + ' ~ ' + r.end)}${cell('사용 일수', r.days + '일')}
+${cell('연차현황', bal ? `총 ${bal.total}일 / 사용 ${bal.used}일 / 남은 ${bal.remain}일` : '')}
+${cell('사유', r.reason)}${cell('증빙', r.evidence)}${cell('상태', r.status)}
+</table><table class="sign"><tr><th>${escHtml(set.approver1 || '담당')}</th><th>${escHtml(set.approver2 || '팀장')}</th></tr>
+<tr><td>${r.status === '담당승인' || r.status === '승인완료' ? '승인' : ''}</td>
+<td>${r.status === '승인완료' ? '승인' : ''}</td></tr></table>
+<p class="center">${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일</p>
+<p class="center">신청인 : ${escHtml(r.name)} (인)</p>
+<p class="center company">${escHtml(r.company || set.company || '')}</p>
+</div></body></html>`;
+}
+
+// ---------- API ----------
+async function handleApi(req, env, action) {
+  const db = env.DB;
+  const p = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+  switch (action) {
+    case 'login': {
+      const user = normName(p.user), pw = String(p.pw || '');
+      if (user === 'admin') {
+        const set = await settings(db);
+        if (await hashPw(set.adminSalt, pw) !== set.adminPwHash) return err('관리자 비밀번호가 틀렸습니다.', 401);
+        return json({ token: await newSession(db, 'admin', 'admin'), role: 'admin' });
+      }
+      const emp = await db.prepare('SELECT * FROM employees WHERE user=? AND active=1').bind(user).first();
+      if (!emp || await hashPw(emp.salt, pw) !== emp.pw_hash) return err('아이디 또는 비밀번호가 틀렸습니다.', 401);
+      return json({ token: await newSession(db, user, 'employee'), role: 'employee', employee: empPublic(emp) });
+    }
+    case 'me': {
+      const s = await auth(req, db);
+      if (s.role === 'admin') return json({ role: 'admin' });
+      const emp = await db.prepare('SELECT * FROM employees WHERE user=?').bind(s.user).first();
+      if (!emp) return err('직원 정보를 찾을 수 없습니다.', 404);
+      const { results } = await db.prepare('SELECT * FROM requests WHERE user=? ORDER BY created_at DESC').bind(s.user).all();
+      return json({ role: 'employee', employee: empPublic(emp),
+        balance: await balance(db, emp, new Date().getFullYear()), requests: results.map(reqPublic) });
+    }
+    case 'submit': {
+      const s = await auth(req, db, 'employee');
+      const emp = await db.prepare('SELECT * FROM employees WHERE user=?').bind(s.user).first();
+      if (!emp) return err('직원 정보를 찾을 수 없습니다.', 404);
+      if (!p.start || !p.end || p.end < p.start) return err('날짜를 확인해 주세요.');
+      const days = calcDays(p.kind, p.start, p.end, p.days);
+      if (!(days > 0)) return err('사용 일수가 0입니다. 날짜를 확인해 주세요.');
+      const id = crypto.randomUUID();
+      let attKey = '', attName = '';
+      if (p.fileBase64 && p.fileName && env.FILES) {
+        attKey = 'attachments/' + id + '/' + p.fileName; attName = p.fileName;
+        const bytes = Uint8Array.from(atob(p.fileBase64), c => c.charCodeAt(0));
+        await env.FILES.put(attKey, bytes, { httpMetadata: { contentType: p.fileType || 'application/octet-stream' } });
+      }
+      await db.prepare(`INSERT INTO requests(id,emp_id,user,name,company,dept,pos,kind,etc,start,end,days,reason,evidence,status,created_at,attachment_key,attachment_name)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?, '대기', ?,?,?)`)
+        .bind(id, emp.id, emp.user, emp.name, emp.company, emp.dept, emp.pos, p.kind, p.etc || '',
+          p.start, p.end, days, p.reason || '', p.evidence || '', new Date().toISOString(), attKey, attName).run();
+      const pushSent = await sendPush(env, db, '새 연차 신청',
+        `${emp.name}님 ${p.start} ~ ${p.end} (${days}일) 신청이 들어왔습니다.`).catch(() => 0);
+      return json({ ok: true, id, pushSent });
+    }
+    case 'changePassword': {
+      const s = await auth(req, db);
+      if (!p.newPw || String(p.newPw).length < 4) return err('새 비밀번호는 4자 이상으로 해 주세요.');
+      const salt = randHex();
+      if (s.role === 'admin') {
+        const set = await settings(db);
+        if (await hashPw(set.adminSalt, p.currentPw) !== set.adminPwHash) return err('지금 비밀번호가 틀렸습니다.', 401);
+        await setSetting(db, 'adminSalt', salt);
+        await setSetting(db, 'adminPwHash', await hashPw(salt, p.newPw));
+      } else {
+        const emp = await db.prepare('SELECT * FROM employees WHERE user=?').bind(s.user).first();
+        if (!emp || await hashPw(emp.salt, p.currentPw) !== emp.pw_hash) return err('지금 비밀번호가 틀렸습니다.', 401);
+        if (p.newPw === emp.user || p.newPw === INITIAL_PW) return err('초기 비밀번호(1234)와 다른 비밀번호로 해 주세요.');
+        await db.prepare('UPDATE employees SET salt=?,pw_hash=?,must_change=0 WHERE id=?')
+          .bind(salt, await hashPw(salt, p.newPw), emp.id).run();
+      }
+      return json({ ok: true });
+    }
+    case 'adminData': {
+      await auth(req, db, 'admin');
+      const set = await settings(db);
+      const emps = await db.prepare('SELECT * FROM employees WHERE active=1 ORDER BY user').all();
+      const reqs = await db.prepare('SELECT * FROM requests ORDER BY created_at DESC').all();
+      const dev = await db.prepare('SELECT COUNT(*) c FROM devices').first();
+      return json({ employees: emps.results.map(empPublic), requests: reqs.results.map(reqPublic),
+        settings: { approver1: set.approver1 || '담당', approver2: set.approver2 || '팀장', company: set.company || '' },
+        push: { configured: pushConfigured(env), devices: dev.c } });
+    }
+    case 'decide': {
+      await auth(req, db, 'admin');
+      const r = await db.prepare('SELECT * FROM requests WHERE id=?').bind(p.id).first();
+      if (!r) return err('신청서를 찾을 수 없습니다.', 404);
+      if (p.action === 'delete') {
+        await db.prepare('DELETE FROM requests WHERE id=?').bind(p.id).run();
+        return json({ ok: true });
+      }
+      let status = r.status;
+      if (p.action === 'approve1' && status === '대기') status = '담당승인';
+      else if (p.action === 'approve2' && status === '담당승인') status = '승인완료';
+      else if (p.action === 'reject') status = '반려';
+      else return err('지금 상태에서는 할 수 없는 결재입니다.');
+      await db.prepare('UPDATE requests SET status=?,reject_reason=?,decided_at=? WHERE id=?')
+        .bind(status, p.reason || r.reject_reason || '', new Date().toISOString(), p.id).run();
+      return json({ ok: true, status });
+    }
+    case 'saveEmployee': {
+      await auth(req, db, 'admin');
+      const e = p.employee || {};
+      e.name = String(e.name || '').trim();
+      e.user = normName(e.user);
+      if (!e.name) return err('성명을 입력해 주세요.');
+      const { results: all } = await db.prepare('SELECT * FROM employees').all();
+      const existing = e.id ? all.find(x => String(x.id) === String(e.id)) : null;
+      if (e.id && !existing) return err('직원 정보를 찾을 수 없습니다.', 404);
+      if (!e.user) {
+        // 아이디를 비우면 성명 그대로, 동명이인이 있으면 이름1, 이름2…
+        const taken = new Set(all.filter(x => !existing || x.id !== existing.id).map(x => x.user));
+        taken.add('admin');
+        const sameName = all.some(x => (!existing || x.id !== existing.id) && normName(x.name) === normName(e.name));
+        e.user = makeNameId(e.name, taken, sameName);
+      }
+      const clash = all.find(x => x.user === e.user && (!existing || x.id !== existing.id));
+      if (clash || e.user === 'admin') return err('이미 쓰는 아이디입니다. 동명이인은 이름1, 이름2처럼 숫자를 붙여 주세요.');
+      if (existing) {
+        await db.prepare('UPDATE employees SET name=?,user=?,company=?,dept=?,pos=?,total=?,used_base=?,active=1 WHERE id=?')
+          .bind(e.name, e.user, e.company || '', e.dept || '', e.pos || '',
+            Number(e.total) || 0, Number(e.usedBase) || 0, existing.id).run();
+        if (e.pw) {
+          const salt = randHex();
+          await db.prepare('UPDATE employees SET salt=?,pw_hash=?,must_change=1 WHERE id=?')
+            .bind(salt, await hashPw(salt, e.pw), existing.id).run();
+        }
+      } else {
+        const salt = randHex(), pw = e.pw || INITIAL_PW;
+        await db.prepare(`INSERT INTO employees(id,user,name,company,dept,pos,total,used_base,pw_hash,salt,must_change,active)
+          VALUES(?,?,?,?,?,?,?,?,?,?,1,1)`)
+          .bind(crypto.randomUUID(), e.user, e.name, e.company || '', e.dept || '', e.pos || '',
+            Number(e.total) || 0, Number(e.usedBase) || 0, await hashPw(salt, pw), salt).run();
+      }
+      return json({ ok: true, user: e.user });
+    }
+    case 'deleteEmployee': {
+      await auth(req, db, 'admin');
+      await db.prepare('UPDATE employees SET active=0 WHERE id=?').bind(p.id).run();
+      return json({ ok: true });
+    }
+    case 'importEmployees': {
+      await auth(req, db, 'admin');
+      const list = (p.employees || []).filter(item => normName(item.name));
+      if (!list.length) return err('가져올 직원 행이 없습니다.');
+      const { results: existing } = await db.prepare('SELECT * FROM employees').all();
+      const taken = new Set(existing.map(e => e.user));
+      taken.add('admin');
+      // 엑셀 안에 동명이인이 있으면 전원 이름1, 이름2… 로 구분
+      const nameCounts = {};
+      list.forEach(item => { const n = normName(item.name); nameCounts[n] = (nameCounts[n] || 0) + 1; });
+      const matchedIds = new Set();
+      let added = 0, updated = 0;
+      for (const item of list) {
+        item.name = String(item.name).trim();
+        const sameName = existing.filter(e => normName(e.name) === normName(item.name) && !matchedIds.has(e.id));
+        // 같은 이름 중 회사·부서·직책이 가장 많이 맞는 사람을 같은 직원으로 본다 (재가져오기 시 아이디·비밀번호 유지)
+        const score = e => ((e.company || '') === (item.company || '') ? 4 : 0) +
+          ((e.dept || '') === (item.dept || '') ? 2 : 0) + ((e.pos || '') === (item.pos || '') ? 1 : 0);
+        sameName.sort((a, b) => score(b) - score(a));
+        const found = sameName[0] || null;
+        if (found) {
+          matchedIds.add(found.id);
+          let user = found.user;
+          if (!isNameId(user, item.name)) {
+            // 예전 user01식 아이디는 한글 이름 아이디로 바꾼다
+            taken.delete(user);
+            user = makeNameId(item.name, taken, nameCounts[normName(item.name)] > 1);
+            taken.add(user);
+            if (found.must_change) {
+              const salt = randHex();
+              await db.prepare('UPDATE employees SET user=?,salt=?,pw_hash=?,must_change=1 WHERE id=?')
+                .bind(user, salt, await hashPw(salt, INITIAL_PW), found.id).run();
+            } else {
+              await db.prepare('UPDATE employees SET user=? WHERE id=?').bind(user, found.id).run();
+            }
+            found.user = user;
+          }
+          await db.prepare('UPDATE employees SET company=?,dept=?,pos=?,total=?,used_base=?,active=1 WHERE id=?')
+            .bind(item.company || '', item.dept || '', item.pos || '',
+              Number(item.total) || 0, Number(item.usedBase) || 0, found.id).run();
+          updated++;
+        } else {
+          const user = makeNameId(item.name, taken, nameCounts[normName(item.name)] > 1);
+          taken.add(user);
+          const salt = randHex();
+          const emp = { id: crypto.randomUUID(), user, name: item.name, company: item.company || '',
+            dept: item.dept || '', pos: item.pos || '' };
+          await db.prepare(`INSERT INTO employees(id,user,name,company,dept,pos,total,used_base,pw_hash,salt,must_change,active)
+            VALUES(?,?,?,?,?,?,?,?,?,?,1,1)`)
+            .bind(emp.id, user, item.name, item.company || '', item.dept || '', item.pos || '',
+              Number(item.total) || 0, Number(item.usedBase) || 0, await hashPw(salt, INITIAL_PW), salt).run();
+          existing.push(emp);
+          matchedIds.add(emp.id);
+          added++;
+        }
+      }
+      return json({ added, updated });
+    }
+    case 'adminSettings': {
+      await auth(req, db, 'admin');
+      if (p.approver1) await setSetting(db, 'approver1', p.approver1);
+      if (p.approver2) await setSetting(db, 'approver2', p.approver2);
+      if (p.company !== undefined) await setSetting(db, 'company', p.company);
+      return json({ ok: true });
+    }
+    case 'registerDevice': {
+      const s = await auth(req, db, 'admin');
+      if (!p.deviceToken) return err('기기 토큰이 없습니다.');
+      await db.prepare(`INSERT INTO devices(token,platform,user,updated_at) VALUES(?,?,?,?)
+        ON CONFLICT(token) DO UPDATE SET platform=?,user=?,updated_at=?`)
+        .bind(p.deviceToken, p.platform || '', s.user, new Date().toISOString(),
+          p.platform || '', s.user, new Date().toISOString()).run();
+      return json({ ok: true });
+    }
+    case 'testPush': {
+      await auth(req, db, 'admin');
+      return json({ sent: await sendPush(env, db, '연차관리 알림 시험', '담당자 기기로 알림이 도착했습니다.') });
+    }
+    default: return err('알 수 없는 요청입니다.', 404);
+  }
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    try {
+      if (url.pathname.startsWith('/api/pdf/')) {
+        const id = url.pathname.slice('/api/pdf/'.length);
+        const r = await env.DB.prepare('SELECT * FROM requests WHERE id=?').bind(id).first();
+        if (!r) return err('신청서를 찾을 수 없습니다.', 404);
+        const emp = await env.DB.prepare('SELECT * FROM employees WHERE id=?').bind(r.emp_id).first();
+        const bal = emp ? await balance(env.DB, emp, String(r.start).slice(0, 4)) : null;
+        return new Response(formHtml(r, await settings(env.DB), bal),
+          { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      }
+      if (url.pathname.startsWith('/api/attachment/')) {
+        const id = url.pathname.slice('/api/attachment/'.length);
+        const r = await env.DB.prepare('SELECT * FROM requests WHERE id=?').bind(id).first();
+        if (!r || !r.attachment_key || !env.FILES) return err('첨부 파일이 없습니다.', 404);
+        const obj = await env.FILES.get(r.attachment_key);
+        if (!obj) return err('첨부 파일이 없습니다.', 404);
+        return new Response(obj.body, { headers: {
+          'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream',
+          'Content-Disposition': 'attachment; filename*=UTF-8\'\'' + encodeURIComponent(r.attachment_name || 'file') } });
+      }
+      if (url.pathname.startsWith('/api/')) {
+        return await handleApi(req, env, url.pathname.slice('/api/'.length));
+      }
+      return env.ASSETS.fetch(req);
+    } catch (e) {
+      return err(e.message || '서버 오류', /로그인|권한/.test(e.message || '') ? 401 : 500);
+    }
+  }
+};
