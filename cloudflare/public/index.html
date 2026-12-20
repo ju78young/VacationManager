@@ -3,29 +3,67 @@
 <title>VacationManager 연차관리</title>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;background:#f0f9ff;color:#0c4a6e;font-size:16px}
-header{background:#0369a1;color:#fff;padding:14px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-header h1{font-size:24px;margin:0}.badge{background:#ea580c;color:#fff;border-radius:999px;padding:4px 12px;font-weight:700}
-main{max-width:1180px;margin:0 auto;padding:18px}
-.card{background:#fff;border:1px solid #bae6fd;border-radius:16px;padding:20px;margin-bottom:16px}
-button{font:inherit;cursor:pointer;border:1px solid #7dd3fc;background:#fff;color:#0369a1;border-radius:12px;padding:12px 18px;min-height:48px;font-weight:700}
-button.primary{background:#ea580c;border-color:#ea580c;color:#fff;font-size:18px}
+:root{--blue:#0369a1;--blue-d:#0c4a6e;--line:#bae6fd;--bg:#eef6fb;--accent:#ea580c}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;background:var(--bg);color:var(--blue-d);font-size:16px;line-height:1.5}
+header{position:sticky;top:0;z-index:50;background:var(--blue);color:#fff;padding:12px clamp(14px,2vw,28px);display:flex;gap:12px;align-items:center;flex-wrap:wrap;box-shadow:0 2px 10px rgba(3,105,161,.25)}
+header h1{font-size:24px;margin:0}.badge{background:var(--accent);color:#fff;border-radius:999px;padding:4px 12px;font-weight:700}
+main{width:min(1720px,calc(100% - 28px));margin:0 auto;padding:20px 0 36px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px;margin-bottom:16px;box-shadow:0 1px 4px rgba(12,74,110,.06)}
+.card h2{margin:0 0 12px;font-size:22px}
+#loginCard{max-width:760px;margin:6vh auto 0}
+button{font:inherit;cursor:pointer;border:1px solid #7dd3fc;background:#fff;color:var(--blue);border-radius:12px;padding:12px 18px;min-height:48px;font-weight:700;transition:background .18s,border-color .18s}
+button:hover{background:#e0f2fe}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-size:18px}
+button.primary:hover{background:#c2410c}
 button.good{background:#15803d;border-color:#15803d;color:#fff}button.danger{background:#dc2626;border-color:#dc2626;color:#fff}
-button.small{padding:7px 12px;min-height:40px;font-size:14px}
-label{display:block;font-weight:700;margin:14px 0 6px}
-input,select,textarea{width:100%;font:inherit;padding:12px;border:1px solid #7dd3fc;border-radius:10px;background:#fff;color:#0c4a6e}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
-table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #e0f2fe;padding:10px 8px;text-align:left;vertical-align:top}
-th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;font-size:13px;white-space:nowrap}
+button.small{padding:8px 14px;min-height:44px;font-size:15px}
+:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
+label{display:block;font-weight:700;margin:12px 0 6px}
+input,select,textarea{width:100%;font:inherit;padding:12px;border:1px solid #7dd3fc;border-radius:10px;background:#fff;color:var(--blue-d);min-height:48px}
+textarea{min-height:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}
+.submit-grid{grid-template-columns:1fr 1fr}
+.submit-grid .kind-cell{grid-column:1/-1}
+.kind-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kind-btns button{min-height:52px;font-size:17px}
+.kind-btns button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+@media(min-width:760px){.submit-grid{grid-template-columns:1fr 1fr 1fr}.submit-grid .kind-cell{grid-column:auto}}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.submit-grid{grid-template-columns:1fr 1fr}}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{border-bottom:1px solid #e0f2fe;padding:10px 8px;text-align:left;vertical-align:top}
+th{background:#e7eff5;white-space:nowrap}.st{border-radius:999px;padding:3px 10px;font-weight:700;font-size:13px;white-space:nowrap}
 .st-대기{background:#fef3c7;color:#92400e}.st-담당승인{background:#dbeafe;color:#1e40af}
 .st-승인완료{background:#dcfce7;color:#166534}.st-반려{background:#fee2e2;color:#991b1b}
-.big{font-size:34px;font-weight:800}.muted{color:#475569}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.bal{display:flex;gap:8px;flex-wrap:wrap}.bal span{background:#e0f2fe;border-radius:10px;padding:8px 14px;font-weight:700}
+.big{font-size:32px;font-weight:800;line-height:1.2}.muted{color:#475569}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.bal{display:flex;gap:8px;flex-wrap:wrap}.bal span{background:#e0f2fe;border-radius:10px;padding:10px 16px;font-weight:700;font-size:17px}
+.bal span:last-child{background:#ffedd5;color:#9a3412}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
-.cal .dow{text-align:center;font-weight:800;padding:6px}.cal .day{border:1px solid #bae6fd;border-radius:10px;min-height:86px;padding:6px;cursor:pointer}
-.cal .day.today{outline:3px solid #ea580c}.cal .who{font-size:12px;background:#dcfce7;border-radius:6px;padding:2px 5px;margin-top:3px;display:block}
+.cal .dow{text-align:center;font-weight:800;padding:6px}.cal .day{border:1px solid var(--line);border-radius:10px;min-height:96px;padding:6px;cursor:pointer}
+.cal .day:hover{background:#f0f9ff}
+.cal .day.today{outline:3px solid var(--accent)}.cal .who{font-size:12px;background:#dcfce7;border-radius:6px;padding:2px 5px;margin-top:3px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cal .who.pend{background:#fef3c7}
-#toast{position:fixed;right:18px;bottom:18px;background:#0c4a6e;color:#fff;padding:16px 20px;border-radius:14px;display:none;z-index:99;max-width:90vw}
+.admin-nav{position:sticky;top:64px;z-index:40;background:var(--bg);padding:10px 0;margin-bottom:8px}
+.admin-nav button{background:#fff}
+@media(min-width:1100px){
+ #empMain{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:16px;align-items:start}
+ #empMain .card{margin-bottom:0}
+ .emp-profile{grid-column:1/-1}.emp-submit{grid-row:2/span 2}.emp-list{grid-column:2;align-self:start}.emp-pw{grid-column:2;align-self:start}
+}
+@media(min-width:1280px){
+ #adminMain{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+ #adminMain .card{margin-bottom:0}
+ .admin-nav,#cardSummary,#cardReqs,#cardLookup,#cardEmps,#cardSettings{grid-column:1/-1}
+ .cal .day{min-height:112px}
+}
+@media(max-width:700px){
+ main{width:calc(100% - 16px);padding-top:12px}.card{padding:16px;border-radius:14px}
+ .big{font-size:26px}.cal .day{min-height:72px;padding:4px}.cal{gap:4px}
+ .admin-nav{top:60px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:8px}
+ .admin-nav button{white-space:nowrap}
+ table{font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+#toast{position:fixed;right:18px;bottom:18px;background:var(--blue-d);color:#fff;padding:16px 20px;border-radius:14px;display:none;z-index:99;max-width:90vw}
 </style></head><body>
 <header><h1>연차관리</h1><span>클라우드판</span><span style="flex:1"></span>
 <span class="badge" id="pendingBadge" style="display:none"></span>
@@ -40,24 +78,29 @@ th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;f
 </section>
 
 <section id="empMain" style="display:none">
- <div class="card"><div class="row"><div><div class="big" id="empName"></div><div class="muted" id="empInfo"></div></div>
+ <div class="card emp-profile"><div class="row"><div><div class="big" id="empName"></div><div class="muted" id="empInfo"></div></div>
  <span style="flex:1"></span><div class="bal" id="empBal"></div></div></div>
- <div class="card"><h2>연차계 제출</h2>
-  <div class="grid">
-   <div><label>구분</label><select id="fKind" onchange="kindChange()"><option>연차</option><option>반차</option><option>기타</option></select></div>
+ <div class="card emp-submit"><h2>연차계 제출</h2>
+  <div class="grid submit-grid">
+   <div class="kind-cell"><label>구분</label><input type="hidden" id="fKind" value="연차">
+   <div class="kind-btns" role="group" aria-label="구분 선택">
+    <button type="button" class="on" data-kind="연차" onclick="setKind('연차')">연차</button>
+    <button type="button" data-kind="반차" onclick="setKind('반차')">반차</button>
+    <button type="button" data-kind="기타" onclick="setKind('기타')">기타</button>
+   </div></div>
    <div id="etcWrap" style="display:none"><label>기타 내용</label><input id="fEtc"></div>
-   <div><label>시작일</label><input id="fStart" type="date"></div>
+   <div><label>시작일</label><input id="fStart" type="date" onchange="syncEnd()"></div>
    <div><label>종료일</label><input id="fEnd" type="date"></div>
    <div id="daysWrap" style="display:none"><label>사용 일수 (기타)</label><input id="fDays" type="number" step="0.5"></div>
   </div>
-  <label>사유</label><textarea id="fReason" rows="4"></textarea>
+  <label>사유</label><textarea id="fReason" rows="3"></textarea>
   <label>증빙서류 메모</label><input id="fEvidence">
   <label>증빙 파일 첨부</label><input id="fFile" type="file">
   <p class="muted">제출하면 클라우드에 신청서가 저장되고 담당자 폰으로 푸쉬알림이 갑니다. 관리자 컴퓨터가 꺼져 있어도 됩니다.</p>
   <button class="primary" onclick="submitReq()">연차계 제출하기</button> <span id="submitMsg" style="font-weight:700"></span>
  </div>
- <div class="card"><h2>내 신청 내역</h2><div id="myList"></div></div>
- <div class="card"><h2>비밀번호 바꾸기</h2>
+ <div class="card emp-list"><h2>내 신청 내역</h2><div id="myList"></div></div>
+ <div class="card emp-pw"><h2>비밀번호 바꾸기</h2>
   <p id="pwNotice" style="display:none;background:#fef3c7;border-radius:10px;padding:12px;font-weight:700">초기 비밀번호(1234)를 쓰고 있습니다. 본인만 아는 비밀번호로 바꿔 주세요.</p>
   <div class="grid"><div><label>지금 비밀번호</label><input id="pwCur" type="password"></div>
   <div><label>새 비밀번호 (4자 이상)</label><input id="pwNew" type="password"></div></div>
@@ -66,7 +109,7 @@ th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;f
 </section>
 
 <section id="adminMain" style="display:none">
- <div class="row" style="margin-bottom:16px">
+ <div class="row admin-nav">
   <button class="small" onclick="goCard('cardDay')">그날 휴가자</button>
   <button class="small" onclick="goCard('cardCal')">휴가 달력</button>
   <button class="small" onclick="goCard('cardReqs')">신청 목록</button>
@@ -75,7 +118,7 @@ th{background:#e7eff5}.st{border-radius:999px;padding:3px 10px;font-weight:700;f
   <button class="small" onclick="goCard('cardSettings')">설정</button>
   <button class="small" onclick="loadAdmin()">새로고침</button>
  </div>
- <div class="card"><div class="row">
+ <div class="card" id="cardSummary"><div class="row">
    <div>오늘 휴가자<div class="big"><span id="todayCount">0</span>명</div><div class="muted" id="todayNames"></div></div>
    <span style="flex:1"></span>
    <div>결재 대기<div class="big"><span id="waitCount">0</span>건</div></div>
@@ -188,6 +231,7 @@ function enter(){
   else { $('empMain').style.display=''; loadMe(); }
 }
 function loadMe(){
+  if(!$('fStart').value){$('fStart').value=todayStr();$('fEnd').value=todayStr();}
   api('me',{token:token}).then(function(r){
     var e=r.employee,b=r.balance;
     $('empName').textContent=e.name+'님';
@@ -196,6 +240,13 @@ function loadMe(){
     $('pwNotice').style.display=e.mustChange?'':'none';
     $('myList').innerHTML=r.requests.length?reqTable(r.requests,false):'<p class="muted">신청 내역이 없습니다.</p>';
   }).catch(function(e){toast(e.message)});
+}
+function syncEnd(){ if($('fStart').value) $('fEnd').value=$('fStart').value; }
+function setKind(v){
+  $('fKind').value=v;
+  document.querySelectorAll('.kind-btns button').forEach(function(b){
+    b.classList.toggle('on',b.getAttribute('data-kind')===v);});
+  kindChange();
 }
 function kindChange(){
   $('etcWrap').style.display=$('fKind').value==='기타'?'':'none';
