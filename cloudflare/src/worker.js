@@ -195,7 +195,7 @@ td{text-align:center;word-break:break-all}
 .foot .date{font-size:15px;margin:0 0 12mm}
 .foot .name{font-size:15px;text-align:right;margin:0 0 8mm;letter-spacing:4px}
 .foot .name u{text-decoration:none;border-bottom:1px solid #222;padding:0 8mm 1mm;letter-spacing:2px}
-.foot .company{font-size:20px;font-weight:800;margin:0}
+.foot .company{font-size:28px;font-weight:800;margin:0;letter-spacing:3px}
 @page{size:A4;margin:0}
 @media print{
   body{background:#fff}.toolbar{display:none}
